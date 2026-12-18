@@ -4,7 +4,7 @@
 # upstream commits on disk/network before editing or patching code.
 # Excluded from pack-factorio-android.txt; read on demand only. Updated at phase boundaries.
 
-Last Updated: 2026-12-18 (End of Phase 0 — Deep Research Gate)
+Last Updated: 2026-12-18 (End of Phase 1 — Core Native Loader, Bionic Shim & Headless Smoke)
 
 ## 1. Maintainer & Target Baseline (Verified 2026-12-18)
 - Device: OnePlus 12 (`CPH2573`), Android 17 (`SDK 37`), kernel `6.1.177`, unrooted (`u:r:untrusted_app_27`), `/dev/kgsl-3d0` `crw-rw-rw-`, `/system/bin/linker64` present.
@@ -85,3 +85,34 @@ Last Updated: 2026-12-18 (End of Phase 0 — Deep Research Gate)
   - Dual modes: (1) Gamepad (Factorio native controller UI + right trackpad box + tap/long-press/double-tap-drag/pinch/two-finger-back) and (2) Mouse & Keys (WASD stick, sticky Shift/Ctrl, thumb `E/F/Q/R`, trackpad box, context-aware World/Inventory/Map sets, layout editor); hardware controller/KB+M auto-hides touch overlay.
   - UI: Flat dark sharp-cornered classic Android Views (no Compose, no Material 3 animation bloat).
   - Languages: **C17** native core (minimal C++17 only for upstream `astcenc`) + **Java 17** (`VERSION_17` syntax, `coreLibraryDesugaring` OFF, `minSdk 29` native APIs, R8 minification).
+
+## 6. Phase 1 Build, Loader & CI Ground Truth (Verified 2026-12-18)
+- **Pinned submodules (kept strictly untouched):**
+  - `third_party/BionicExtras` = `2e8a3741f528097de9713d7f2d98cf20e40846d4`
+  - `third_party/mimalloc` = `d152301e379fd5040408a9a1f60b4b0db9811ab4` (`v3.7.2`, static build, `MI_OVERRIDE=OFF`, uses `mi_any_heap_contains` to safely route Bionic-allocated pointers like `realpath`/`strdup` back to Bionic `free`/`realloc`)
+  - `third_party/mojoexec` = `52e770a6699b44ed708f74316e01fc43a98666da`
+  - `third_party/MojoSDL` = `b997051f89c348168788730e732979e1af2aa995` (`1315` entries in `src/dynapi/SDL_dynapi_procs.h`; links `PRIVATE mojoexec`)
+- **Build & Bionic ABI lessons verified locally & in NDK 27 CI:**
+  - Termux CMake sets `ANDROID=1` without `ANDROID_ABI`; pass `-DANDROID_ABI=arm64-v8a` for Termux builds so `BionicExtras/CMakeLists.txt:50` accepts it.
+  - `BionicExtras/ucontext/arch/aarch64/defs.h:23` uses GNU `asm(...)`; keep `CMAKE_C_EXTENSIONS ON` at top-level.
+  - `mojoexec/driver_helper/fake_dlfcn.c:46` uses `bool`/`true`/`false` under C17 without `<stdbool.h>`; inject `target_compile_options(mojoexec PRIVATE -include stdbool.h)` from top-level `CMakeLists.txt` instead of editing the submodule.
+  - ARM64 Android Bionic enforces `PT_TLS` alignment `>= 64` (`0x40`) on **executables** (`_Alignas(64)` on `_Thread_local g_cur_locale` in `native/core/abi_overrides.c:69`), NOT on `dlopen`/`DT_NEEDED` `.so` libraries (`libmojoexec.so` has `PT_TLS` align `0x1`, which is valid).
+  - `native/core/tls_slow.S` must include `.section .note.GNU-stack,"",%progbits` so the linker emits non-executable `GNU_STACK` (`RW`).
+  - Pass `-Wl,-z,max-page-size=16384` globally on Android builds so all `.so` outputs (including submodules) pass 16 KB page alignment (`align 2**14`).
+  - Avoid piping `llvm-readelf` directly into `grep -q` under `set -o pipefail` (causes `EPIPE` exit `74`).
+- **On-device smoke & benchmark results (OnePlus 12, Android 17, unrooted Termux):**
+  - Factorio `2.1.23` demo `arm64`: `370248` rela, `422` jmprel, `298` TLS sites patched, `0` unresolved; `--version` and `--create` pass (demo binary blocks loading non-demo saves in `--benchmark`).
+  - Factorio `2.1.25` headless `space-age` `arm64` (`factorio-headless_linux-arm64.tar.xz`, 54 MB): `372915` rela, `422` jmprel, `299` TLS sites patched, `0` unresolved; `--version`, `--create` (`647K` save), and 2x 1000-tick `--benchmark` pass cleanly (`0.306 ms` / `0.323 ms` avg, deterministic checksum `2957781511`).
+- **BCn Transcoding & GLES Audit (Verified 2026-12-18):**
+  - `leegao/bcn_layer` (Vulkan compute layer, BCn->ASTC/ETC2): **NO for core APK** — Vulkan-only (useless for `LTW`/ANGLE), no cross-launch disk cache for Factorio's static atlases, and does not solve stock Mali Vulkan Zink gaps (`VK_EXT_robustness2` null descriptors, timeline semaphores).
+  - `Pipetto-crypto` Vulkan wrapper / Mesa fork: **NO** — container-oriented with Android onscreen quirks (`termux-desktop #268`) and redundant with `mali-panvk` + GL shim.
+  - **Chosen Mali/PowerVR stack:** `JimVulkan/mali-panvk` for Vulkan/Zink on Mali + standalone GL-side BCn->ASTC/ETC2/EAC shim with on-disk block cache on patched `LTW` (+ optional system/plugin ANGLE toggle). `LTW` natively supports `MESA_GL_VERSION_OVERRIDE=4.1` while Factorio uses `<= 3.3` features, so `MobileGlues` stays out of core.
+- **UX Gating & Device-Safety Requirements (Phases 2–4):**
+  - Audit `MojoLauncher` (GPU/Freedreno detection, driver validation) and `PocketFoundry` patterns and gate all breaking hardware/toggle/lifecycle edge cases systematically:
+    1. **GPU-vendor backend & `.zip` gating:** Probe GPU vendor + `/dev/kgsl-3d0` vs `/dev/mali0`; expose only compatible backends/drivers per GPU vendor; inspect imported AdrenoTools `.zip` metadata/library sonames (`libvulkan_freedreno.so`, `libvulkan_panfrost.so`, `libvulkan_radeon.so`, `vulkan.adreno.so`) to prevent wrong-vendor crash loops.
+    2. **First-launch auto-presets:** Detect total RAM, GPU vendor/renderer, native BCn capability, and Vulkan version to pick safe initial sprite tier (`<= 4 GB` Low + `low-vram-mode=true` + cold-memory eviction ON; `6 GB` Medium; `>= 8 GB` High), BCn shim state, and default backend.
+    3. **Toggle-incompatibility matrix (UI + runtime):** Disable conflicting toggles with 1-line inline explanations (ANGLE vs Zink/KGSL/llvmpipe/stock-ANGLE; custom Vulkan `.zip` vs non-Zink; `qgl_config.txt` vs non-QCOM; GL BCn transcoder vs native HW BCn; etc.).
+    4. **Boot-sentinel crash-loop recovery:** Write sentinel before Factorio launch, clear once menu/main loop is live; 2 consecutive early crashes trigger one-tap Safe Mode / Reset Graphics.
+- **CI & Verification Suite (`.github/workflows/native-ci.yml`, verified green run `50244254668`):**
+  - Active: `bash -n`, `shellcheck -S error`, YAML syntax, secret/binary guard, strict `-Wall -Wextra -Werror` (+ `-Wshadow -Wundef -Wnull-dereference -Wstrict-prototypes -Wmissing-prototypes -Werror=format-security`) on `native/`, NDK `clang-tidy` (`clang-analyzer-*` + high-signal `bugprone-*`, `--warnings-as-errors=*`), host ASan+UBSan `test_sdl3_bridge`, and NDK ELF security/16 KB/NX/TLS/ABI audits.
+  - Planned: Phase 2 adds ASan+UBSan tests for BCn->ASTC/ETC2 transcoder, disk-cache headers, and GL shim state machine. Phase 3 adds `gradle/actions/setup-gradle`, `./gradlew lint`, JUnit tests (GPU-vendor gating, toggle matrix, auto-presets, `.tar.xz` path-traversal sanitizer), and `zipalign -c -P 16 -v 4` on R8 release APK.
