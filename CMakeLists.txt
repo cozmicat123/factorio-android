@@ -40,6 +40,7 @@ set(MI_BUILD_STATIC ON CACHE BOOL "" FORCE)
 set(MI_BUILD_OBJECT OFF CACHE BOOL "" FORCE)
 set(MI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(MI_INSTALL_TOPLEVEL OFF CACHE BOOL "" FORCE)
+set(MI_OPT_ARCH OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/mimalloc)
 
 # ---------------------------------------------------------------------------

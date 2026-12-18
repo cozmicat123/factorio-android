@@ -28,6 +28,14 @@ static void *g_h_libc;
 static void *g_h_libm;
 static void *g_h_libdl;
 
+typedef int (*fn_cond_clockwait_t)(pthread_cond_t *, pthread_mutex_t *, clockid_t, const struct timespec *);
+typedef int (*fn_cond_timedwait_mono_t)(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
+typedef int (*fn_spawn_addchdir_t)(void *, const char *);
+
+static fn_cond_clockwait_t g_real_cond_clockwait;
+static fn_cond_timedwait_mono_t g_real_cond_timedwait_mono;
+static fn_spawn_addchdir_t g_real_spawn_addchdir;
+
 const fa_image *fa_active_image(void) {
     return g_img;
 }
@@ -560,6 +568,88 @@ static int s_libc_start_main(int (*main_fn)(int, char **, char **),
 }
 
 /* =========================================================================
+ * 8. Android API 29 (minSdk 29) fallbacks for API 30+/34+ Bionic symbols
+ * ========================================================================= */
+static int s_pthread_cond_clockwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
+                                    clockid_t clock_id, const struct timespec *abstime) {
+    if (g_real_cond_clockwait) {
+        return g_real_cond_clockwait(cond, mutex, clock_id, abstime);
+    }
+    if (clock_id == CLOCK_REALTIME) {
+        return pthread_cond_timedwait(cond, mutex, abstime);
+    }
+    if (clock_id == CLOCK_MONOTONIC && g_real_cond_timedwait_mono) {
+        return g_real_cond_timedwait_mono(cond, mutex, abstime);
+    }
+    return EINVAL;
+}
+
+static int s_posix_spawn_file_actions_addchdir_np(void *actions, const char *path) {
+    if (g_real_spawn_addchdir) {
+        return g_real_spawn_addchdir(actions, path);
+    }
+    (void)actions;
+    (void)path;
+    return ENOSYS;
+}
+
+/* =========================================================================
+ * 9. Offline Steamworks stubs (allows Steam linux-arm64 builds to fall back
+ *    cleanly to standard non-Steam mode alongside factorio.com builds)
+ * ========================================================================= */
+static int s_steam_restart_app_if_necessary(uint32_t app_id) {
+    (void)app_id;
+    return 0; /* false: do not relaunch via Steam */
+}
+
+static int s_steam_internal_init(const char *versions, char *out_err) {
+    (void)versions;
+    if (out_err) {
+        static const char msg[] = "Steam client is not running on Android";
+        memcpy(out_err, msg, sizeof(msg));
+    }
+    return 2; /* k_ESteamAPIInitResult_NoSteamClient */
+}
+
+static void s_steam_shutdown(void) {}
+static void s_steam_run_callbacks(void) {}
+
+static void s_steam_register_callback(void *cb, int id) {
+    (void)cb;
+    (void)id;
+}
+
+static void s_steam_unregister_callback(void *cb) {
+    (void)cb;
+}
+
+static void s_steam_register_call_result(void *cb, uint64_t call) {
+    (void)cb;
+    (void)call;
+}
+
+static void s_steam_unregister_call_result(void *cb, uint64_t call) {
+    (void)cb;
+    (void)call;
+}
+
+static int32_t s_steam_get_hsteam_user(void) {
+    return 0;
+}
+
+static void *s_steam_find_or_create_user_interface(int32_t huser, const char *ver) {
+    (void)huser;
+    (void)ver;
+    return NULL;
+}
+
+/* SteamInternal_ContextInit layout: { void (*pFn)(void*); uintptr_t counter; CSteamAPIContext ctx; } */
+static void *s_steam_internal_context_init(void *ctx_init_data) {
+    if (!ctx_init_data) return NULL;
+    return (void *)((void **)ctx_init_data + 2);
+}
+
+/* =========================================================================
  * Layer 2 Override Table -> Layer 1 BionicExtras -> Bionic
  * ========================================================================= */
 #define O(n, f) { (n), (void *)(f) }
@@ -620,6 +710,21 @@ static const struct {
     O("__isoc23_vsscanf", s_isoc23_vsscanf),
     O("strerror_r", __gnu_strerror_r),
     O("__libc_start_main", s_libc_start_main),
+    /* 8. Android API 29 fallbacks */
+    O("pthread_cond_clockwait", s_pthread_cond_clockwait),
+    O("posix_spawn_file_actions_addchdir_np", s_posix_spawn_file_actions_addchdir_np),
+    /* 9. Offline Steamworks stubs */
+    O("SteamAPI_RestartAppIfNecessary", s_steam_restart_app_if_necessary),
+    O("SteamInternal_SteamAPI_Init", s_steam_internal_init),
+    O("SteamAPI_Shutdown", s_steam_shutdown),
+    O("SteamAPI_RunCallbacks", s_steam_run_callbacks),
+    O("SteamAPI_RegisterCallback", s_steam_register_callback),
+    O("SteamAPI_UnregisterCallback", s_steam_unregister_callback),
+    O("SteamAPI_RegisterCallResult", s_steam_register_call_result),
+    O("SteamAPI_UnregisterCallResult", s_steam_unregister_call_result),
+    O("SteamAPI_GetHSteamUser", s_steam_get_hsteam_user),
+    O("SteamInternal_FindOrCreateUserInterface", s_steam_find_or_create_user_interface),
+    O("SteamInternal_ContextInit", s_steam_internal_context_init),
 };
 #undef O
 
@@ -633,6 +738,9 @@ void fa_shim_init(const fa_image *img, const char *bionic_extras_path) {
     if (!g_h_libc) {
         fa_die("dlopen libc.so failed: %s", dlerror());
     }
+    g_real_cond_clockwait = (fn_cond_clockwait_t)dlsym(g_h_libc, "pthread_cond_clockwait");
+    g_real_cond_timedwait_mono = (fn_cond_timedwait_mono_t)dlsym(g_h_libc, "pthread_cond_timedwait_monotonic_np");
+    g_real_spawn_addchdir = (fn_spawn_addchdir_t)dlsym(g_h_libc, "posix_spawn_file_actions_addchdir_np");
 
     const char *be = (bionic_extras_path && bionic_extras_path[0])
                          ? bionic_extras_path
