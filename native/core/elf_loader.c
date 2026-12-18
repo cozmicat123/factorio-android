@@ -70,7 +70,8 @@ static void load_symtab(fa_image *img) {
     img->symtab = (const Elf64_Sym *)(img->file + st->sh_offset);
     img->nsyms = st->sh_size / sizeof(Elf64_Sym);
     img->strtab = (const char *)(img->file + sh[st->sh_link].sh_offset);
-    img->funcs = (const Elf64_Sym **)malloc(img->nsyms * sizeof(*img->funcs));
+    _Static_assert(sizeof(const Elf64_Sym *) == sizeof(void *), "pointer size mismatch");
+    img->funcs = (const Elf64_Sym **)malloc(img->nsyms * sizeof(void *));
     if (!img->funcs) fa_die("OOM allocating func table");
 
     size_t cap = 1024;
@@ -97,7 +98,7 @@ static void load_symtab(fa_image *img) {
             }
         }
     }
-    qsort(img->funcs, img->nfuncs, sizeof(*img->funcs), cmp_sym_addr);
+    qsort(img->funcs, img->nfuncs, sizeof(void *), cmp_sym_addr);
 }
 
 const Elf64_Sym *fa_elf_find_sym(const fa_image *img, const char *name) {

@@ -140,7 +140,7 @@ static const char *glibc_langinfo(int item) {
     switch (item) {
         case 14:      return "UTF-8";                 /* CODESET */
         case 0x10000: return ".";                     /* RADIXCHAR */
-        case 0x10001: return "";                      /* THOUSEP */
+        case 0x10001: /* THOUSEP */
         case 0x10002: return "";                      /* GROUPING */
         case 0x20026: return "AM";
         case 0x20027: return "PM";
@@ -413,6 +413,7 @@ typedef struct {
 
 static int dlfo_cb(struct dl_phdr_info *info, size_t size, void *data) {
     (void)size;
+    if (!info || !info->dlpi_phdr) return 0;
     dlfo_ctx *ctx = (dlfo_ctx *)data;
     uintptr_t lo = UINTPTR_MAX, hi = 0, eh = 0;
     int hit = 0;
