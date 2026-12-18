@@ -14,7 +14,7 @@ Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 i
 ## Locked Architecture & Invariants (Signed Off 2026-12-18)
 - **Runtime (Option A — True Android-Native):** C17 in-process ELF loader (maps untouched Factorio PIE + local-exec TLS trampoline) + 2-layer Bionic shim (`Yarpopcat08/BionicExtras` submodule + isolated 6-item ABI override layer + `mimalloc`) + `_exit()` on game end. Zero Factorio C++ binary-offset hooks.
 - **Window / Input / Audio:** `MojoLauncher/MojoSDL` (`SDL 3.5.0`) + minimal `SDL_DYNAPI_entry` bridge hooked via official `SDL3_DYNAMIC_API` env var; built-in `AAudio` (`SDL_ANDROID_LOW_LATENCY_AUDIO=0`).
-- **Graphics & AdrenoTools (Pluggable `RenderBackend`):** `MojoLauncher/mojoexec` for AdrenoTools `.zip` loading; CI-built Mesa 27.x (`Zink` + `Freedreno KGSL` + `llvmpipe` using `whitebelyash` ANW/Kopper + `lfdevs` KGSL fixes); patched `MojoLauncher/LTW` (7 Factorio patches); standalone GL texture/ASTC/ETC2/EAC + Low-sprite shim for Mali/PowerVR & low RAM; automated driver self-check. No `MobileGlues` in core APK.
+- **Graphics & AdrenoTools (Pluggable `RenderBackend`):** `MojoLauncher/mojoexec` unified AdrenoTools `.zip` importer (`SDK >= 28`, NOT Adreno-only: Turnip, Qualcomm proprietary + `qgl_config.txt`, `JimVulkan/mali-panvk`, `JimVulkan/radv-xclipse`); Khronos timeline-semaphore layer for Vulkan 1.1; CI-built Mesa 27.x (`Zink` + `Freedreno KGSL` + `llvmpipe`); patched `MojoLauncher/LTW` (7 Factorio patches + system/external ANGLE toggle); standalone GL texture/ASTC/ETC2/EAC + Low-sprite shim; automated driver self-check. No `MobileGlues` or Legacy Zink (Mesa 23.0.4) in core.
 - **Storage & Lifecycle:** Default unpack/run in `getFilesDir()` (raw ext4/F2FS, zero FUSE, zero root) with `DocumentsProvider` exposing `saves/`/`mods/`/`config/`/`blueprints/`/`scenarios/` to Files app + optional `MANAGE_EXTERNAL_STORAGE` for direct `/sdcard` import; native multithreaded `liblzma`; proper Foreground Service; NO `android:isGame` / `appCategory="game"`.
 - **Controls, UI & Languages:** Dual Gamepad + Mouse & Keys overlay (trackpad box, sticky Shift/Ctrl, context sets, layout editor, hardware auto-handoff, instant blueprint paste); flat dark classic Android Views (no Compose/Material animation bloat); **C17** native core + **Java 17** (`VERSION_17`, `coreLibraryDesugaring` OFF, `minSdk 29` native APIs, R8).
 
@@ -29,15 +29,15 @@ Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 i
 | Decision | Why (with evidence) | Dead Ends Ruled Out |
 | --- | --- | --- |
 | Option A Android-native Bionic + `SDL3_DYNAMIC_API` | Zero X11/glibc/`libhybris` overhead; enables AdrenoTools `.zip`; keeps Factorio binary untouched | `proot`/VM/X11/`libhybris`; on-disk ELF binary patching; Factorio C++ offset hooks |
-| `MojoSDL` + `mojoexec` + `AAudio` (`LOW_LATENCY=0`) | Native AdrenoTools + EGL/Vulkan hooks + built-in audio (29 vs 119 ms/s CPU) | Custom audio socket bridge; `android:isGame` (halves UPS) |
-| CI Mesa 27.x + patched `LTW` + standalone ASTC/Low shim | `MojoLauncher/mesa-unified2` private; `MobileGlues` bloated/hacky (`MojoLauncher` #602/#174) | Bundling `MobileGlues` in core; shipping stale APK `.so` dumps |
+| `MojoSDL` + `mojoexec` + `AAudio` (`LOW_LATENCY=0`) | Unified AdrenoTools (Turnip/QCOM/PanVK/RADV) + `qgl_config.txt` + built-in audio (29 vs 119 ms/s CPU) | Custom audio socket bridge; `android:isGame` (halves UPS) |
+| CI Mesa 27.x + timeline layer + patched `LTW` (+ ANGLE) + ASTC shim | `mesa-unified2` private; `MobileGlues` bloated (`MojoLauncher` #602/#174); PanVK/LTW beat frozen Mesa 23.0.4 | Bundling `MobileGlues` or Legacy Zink (23.0.4) in core; stale APK `.so` dumps |
 | `getFilesDir()` + `DocumentsProvider` + C17/Java 17 | Raw F2FS speed, rootless Files-app copy/move, zero desugaring/Compose bloat | Running from FUSE `/sdcard` by default; `coreLibraryDesugaring` / Compose |
 | Trunk-Based Git (`main` + short branches + tags) | Solo repo; eliminates pointless permanent `dev` branch ceremony | Long-lived `dev` branch |
 
 ## Verified Facts (checked on source/device — do not re-research)
 - Factorio `2.1.23` `arm64` PIE: 248 MB, 3 `DT_NEEDED`, 437 UND dynsyms (49 missing in Android 17 Bionic), `SDL3_DYNAMIC_API` enabled, `.symtab` present (`KNOWLEDGE.md` §2–3).
 - `BionicExtras` misses 6 Linux-vs-Bionic ABI divergences (TLS, `addrinfo`, `sigaction`, `sysconf`, GNU locale, `__cxa_thread_atexit_impl`); all mapped in `KNOWLEDGE.md` §3.
-- `MojoLauncher` `nightly` (`2026-12-17`) uses Mesa `26.3.2` (Freedreno KGSL + Zink); public Android-native patches live in `whitebelyash/mesa-unified` + KGSL fixes in `lfdevs` (`KNOWLEDGE.md` §4).
+- `mojoexec` supports Turnip, Qualcomm proprietary (`qgl_config.txt`), `JimVulkan/mali-panvk`, and `JimVulkan/radv-xclipse` AdrenoTools `.zip` drivers; `LTW` supports system/external ANGLE (`KNOWLEDGE.md` §4).
 
 ## Milestones & Open Items
 - [x] Phase 0: Deep Research Gate & Go/No-Go Verdict (GO — signed off 2026-12-18)
@@ -48,6 +48,5 @@ Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 i
 - [ ] Phase 5: Final Audit, Thermal Endurance & Release
 
 ## Log
-- 2026-12-18: Repo initialized.
-- 2026-12-18: Upgraded `run.sh` (auto-clear old outs + 180 KB auto-chunk + SHA256 truncation checks).
-- 2026-12-18: Completed Phase 0 (all 110 PocketFoundry releases, Factorio 2.1.23 ELF, Bionic ABI, `BionicExtras`, FNative ref, `mojoexec`/`MojoSDL`/`LTW`/`MobileGlues`, Mesa forks); owner signed off Option A; switched to Trunk-Based `main`; wrote `KNOWLEDGE.md` and advanced to Phase 1.
+- 2026-12-18: Repo initialized; upgraded `run.sh` (auto-clear + 180 KB auto-chunk + SHA256 truncation checks).
+- 2026-12-18: Completed Phase 0 (110 PocketFoundry releases, Factorio 2.1.23 ELF, Bionic ABI, `BionicExtras`, FNative ref, `mojoexec`/`MojoSDL`/`LTW`/`MobileGlues`/ANGLE/PanVK/RADV/Mesa); owner signed off Option A; switched to Trunk-Based `main`; wrote `KNOWLEDGE.md` and advanced to Phase 1.
