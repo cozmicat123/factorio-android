@@ -79,7 +79,7 @@ jobs:
             build-essential ccache ninja-build pkg-config \
             flex bison glslang-tools gettext-base python3-venv
           python3 -m venv "$RUNNER_TEMP/meson-venv"
-          "$RUNNER_TEMP/meson-venv/bin/pip" install --no-cache-dir 'meson>=1.5.0' mako pyyaml
+          "$RUNNER_TEMP/meson-venv/bin/pip" install --no-cache-dir 'meson>=1.5.0' mako pyyaml packaging
           echo "$RUNNER_TEMP/meson-venv/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/meson-venv/bin/meson" --version
 

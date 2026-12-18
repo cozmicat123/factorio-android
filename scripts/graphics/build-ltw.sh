@@ -33,6 +33,8 @@ cmake -S . -B build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a \
     -DANDROID_PLATFORM=android-29 \
+    -DCMAKE_C_FLAGS="-DHAVE_TIMESPEC_GET" \
+    -DCMAKE_CXX_FLAGS="-DHAVE_TIMESPEC_GET" \
     -DANDROID_STL=c++_static \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
