@@ -37,6 +37,7 @@ trap 'rm -f "${TMP_FILE}"' EXIT
 1. Always echo the exact sha256 from END_OF_PACK on "start".
 2. Always quote the exact verified file:line and symbol BEFORE any edit, patch, hook, or regex (run a read-only inspect turn first if unseen).
 3. Always stop when STATE.md "Stop When" is met: commit, update STATE.md, run ./pack.sh, and output DONE. Always treat casual replies ("lets move", "continue", "next", "go ahead") at a phase boundary as finishing/packing the current phase unless the owner writes literal "OVERRIDE PHASE STOP".
+4. Zero Telepathy: never leave an agreed plan/rule only in chat—if any new plan is agreed after ./pack.sh, write it to STATE.md/KNOWLEDGE.md, commit/push, and re-run ./pack.sh before DONE.
 === END ACTIVE SESSION LOCK ===
 GATE
 } > "${TMP_FILE}"
