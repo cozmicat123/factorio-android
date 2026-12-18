@@ -1,10 +1,10 @@
 # STATE.md — factorio-android
 Active Phase: Phase 1 — Core Native Loader, Bionic Shim & Headless Smoke (HARD STOP: do NOT start Phase 2 in this chat)
 Next: Set up repo layout, pinned submodules (`Yarpopcat08/BionicExtras`, `microsoft/mimalloc`, `MojoLauncher/mojoexec`, `MojoLauncher/MojoSDL`), GitHub Actions NDK build workflow, C17 in-process ELF loader + 2-layer Bionic ABI shim + `SDL3_DYNAMIC_API` bridge, and verify Factorio 2.1.23 demo headless `--version`/`--benchmark` execution on OnePlus 12.
-Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 in-process ELF loader + 2-layer Bionic shim on unrooted Android 17 (OnePlus 12) and passes `--version` and a headless `--benchmark` run with zero unresolved symbols or crashes, committed/pushed on `dev` with green CI.
+Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 in-process ELF loader + 2-layer Bionic shim on unrooted Android 17 (OnePlus 12) and passes `--version` and a headless `--benchmark` run with zero unresolved symbols or crashes, committed/pushed on `main` with green CI.
 
 ## Setup, Targets & Pins
-- **Repo:** `~/factorio-android` (branch `dev`, default `main`) = `https://github.com/cozmicat123/factorio-android`
+- **Repo:** `~/factorio-android` (Trunk-Based `main`; short-lived branches only when needed; Git tags for releases) = `https://github.com/cozmicat123/factorio-android`
 - **Pack output:** `/sdcard/Download/pack-factorio-android.txt` (via `./pack.sh`; excludes `KNOWLEDGE.md`)
 - **Deep ROM:** `KNOWLEDGE.md` (committed in repo; read on demand only; never trust blindly)
 - **Dev machine:** OnePlus 12 (`CPH2573`), YAAP Vanilla Android 17 (`SDK 37`), unrooted Termux-only, `/dev/kgsl-3d0` accessible, 27W TEC cooler.
@@ -32,6 +32,7 @@ Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 i
 | `MojoSDL` + `mojoexec` + `AAudio` (`LOW_LATENCY=0`) | Native AdrenoTools + EGL/Vulkan hooks + built-in audio (29 vs 119 ms/s CPU) | Custom audio socket bridge; `android:isGame` (halves UPS) |
 | CI Mesa 27.x + patched `LTW` + standalone ASTC/Low shim | `MojoLauncher/mesa-unified2` private; `MobileGlues` bloated/hacky (`MojoLauncher` #602/#174) | Bundling `MobileGlues` in core; shipping stale APK `.so` dumps |
 | `getFilesDir()` + `DocumentsProvider` + C17/Java 17 | Raw F2FS speed, rootless Files-app copy/move, zero desugaring/Compose bloat | Running from FUSE `/sdcard` by default; `coreLibraryDesugaring` / Compose |
+| Trunk-Based Git (`main` + short branches + tags) | Solo repo; eliminates pointless permanent `dev` branch ceremony | Long-lived `dev` branch |
 
 ## Verified Facts (checked on source/device — do not re-research)
 - Factorio `2.1.23` `arm64` PIE: 248 MB, 3 `DT_NEEDED`, 437 UND dynsyms (49 missing in Android 17 Bionic), `SDL3_DYNAMIC_API` enabled, `.symtab` present (`KNOWLEDGE.md` §2–3).
@@ -49,4 +50,4 @@ Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 i
 ## Log
 - 2026-12-18: Repo initialized.
 - 2026-12-18: Upgraded `run.sh` (auto-clear old outs + 180 KB auto-chunk + SHA256 truncation checks).
-- 2026-12-18: Completed Phase 0 (all 110 PocketFoundry releases, Factorio 2.1.23 ELF, Bionic ABI, `BionicExtras`, FNative ref, `mojoexec`/`MojoSDL`/`LTW`/`MobileGlues`, Mesa forks); owner signed off Option A; wrote `KNOWLEDGE.md` and advanced to Phase 1.
+- 2026-12-18: Completed Phase 0 (all 110 PocketFoundry releases, Factorio 2.1.23 ELF, Bionic ABI, `BionicExtras`, FNative ref, `mojoexec`/`MojoSDL`/`LTW`/`MobileGlues`, Mesa forks); owner signed off Option A; switched to Trunk-Based `main`; wrote `KNOWLEDGE.md` and advanced to Phase 1.

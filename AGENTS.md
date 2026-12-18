@@ -5,7 +5,7 @@
 - **Hard Constraints:** Strictly unrooted; zero `proot`/VM/container/X11/`libhybris` overhead; zero telemetry; no proprietary Factorio binaries/assets committed; no regressions; no Factorio C++ binary-offset hooks (official `SDL3_DYNAMIC_API` contract only).
 - **Maintainer Machine:** OnePlus 12 (`CPH2573`), unrooted YAAP Vanilla Android 17 (no GApps), Termux-only, no PC, 27W TEC cooler. Device is ground truth.
 - **Project Target:** Public — unrooted Android `arm64` devices broadly (Adreno, Mali, PowerVR, Xclipse; not locked to OnePlus 12).
-- **Repo & Branch:** `~/factorio-android` (working `dev`, release `main`) = `https://github.com/cozmicat123/factorio-android`
+- **Repo & Branch:** `~/factorio-android` (default `main`; short-lived `feat/`/`exp/`/`fix/` branches only when needed; Git tags for releases) = `https://github.com/cozmicat123/factorio-android`
 
 ## HARD GATES (NEVER VIOLATE)
 1. **Handoff Check:** On `start`, echo the exact `sha256` from `<<<END_OF_PACK: ...>>>`, read `STATE.md`, and work ONLY on `Active Phase:` / `Next:` until `Stop When:` is met.
@@ -34,7 +34,7 @@ The owner has only Termux on a phone, no PC, and does not read or edit code by h
 - **Verify real execution:** Never trust READMEs, flags, or patches until CI/build scripts AND live on-device runs confirm execution without silent fallback. Filter for unrooted Android; separate proven facts from hypotheses.
 - **Never trust `ENOENT` / empty search:** Suspect wrong path, branch, casing, or regex first—enumerate (`ls`, `find`, `git ls-files`, `/sys`, `gh api`) before ruling anything out.
 - **Benchmarking & pins:** Benchmark shortlisted rendering/runtime paths on-device (idle + sustained 10–15 min duty cycle: FPS/UPS, frametimes, thermals, RAM, throttling). Pin external binaries by upstream URL + SHA256 in a manifest; never commit binaries or proprietary game files.
-- **Git, CI & Secrets:** Work on `dev` in small reversible commits; use GitHub Actions for heavy builds; merge `dev` -> `main` only after on-device verification. Never print or commit tokens, `.env`, keys, or personal IDs; audit `git status` and diffs before every push.
+- **Git, CI & Secrets (Trunk-Based):** Commit small, verified, reversible changes directly on `main`; create short-lived branches (`exp/...`, `feat/...`, `fix/...`) only for risky/experimental/multi-step changes and delete them once merged or discarded; tag verified releases (`vX.Y.Z`). Use GitHub Actions for heavy builds. Never print or commit tokens, `.env`, keys, or personal IDs; audit `git status` and diffs before every push.
 - **Two-Tier Memory (`STATE.md` + `KNOWLEDGE.md`):** Keep `STATE.md` ("RAM") under ~80–100 lines and packed into every handoff. Store verified deep technical facts in `KNOWLEDGE.md` ("ROM", committed to repo, NOT packed); read on demand only, update at phase boundaries, and ALWAYS re-verify before patching.
 
 ## Phases
@@ -43,4 +43,4 @@ The owner has only Termux on a phone, no PC, and does not read or edit code by h
 - **Phase 2 — Graphics Backends, AdrenoTools & On-Device Benchmark:** Wire `mojoexec` AdrenoTools, CI-built Mesa (`Zink` + `Freedreno KGSL` + `llvmpipe`), patched `LTW`, standalone GL texture/ASTC/Low-sprite shim, and automated driver self-check; benchmark on OnePlus 12 to pick defaults.
 - **Phase 3 — Android App Shell, Storage & Audio:** Lean Java 17 flat-View launcher (no Compose/Material bloat, no `isGame`), `getFilesDir()` + native multithreaded `.tar.xz` unpack + `DocumentsProvider` + optional `MANAGE_EXTERNAL_STORAGE` + foreground service + `MojoSDL` `AAudio` (`SDL_ANDROID_LOW_LATENCY_AUDIO=0`).
 - **Phase 4 — Playable Controls, Input & Lifecycle Polish:** Dual Gamepad + Mouse & Keys overlay (trackpad box, sticky Shift/Ctrl, context sets, layout editor), hardware auto-handoff, fake-gamepad filter, instant blueprint paste, smart IME & ADPF.
-- **Phase 5 — Final Audit, Thermal Endurance & Release:** 10–15 min sustained thermal/UPS/frametime soak, clean-clone CI test, secret/license audit, `README.md` + `HANDOFF.md`, merge `dev` -> `main`.
+- **Phase 5 — Final Audit, Thermal Endurance & Release:** 10–15 min sustained thermal/UPS/frametime soak, clean-clone CI test, secret/license audit, `README.md` + `HANDOFF.md`, tag verified release on `main`.
