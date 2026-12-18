@@ -26,6 +26,9 @@ static const size_t k_sdl_proc_count =
     sizeof(k_sdl_proc_names) / sizeof(k_sdl_proc_names[0]);
 
 __attribute__((visibility("default")))
+int32_t SDL_DYNAPI_entry(uint32_t apiver, void *table, uint32_t tablesize);
+
+__attribute__((visibility("default")))
 int32_t SDL_DYNAPI_entry(uint32_t apiver, void *table, uint32_t tablesize) {
     if (apiver != FA_SDL_DYNAPI_VERSION) {
         fprintf(stderr, "[sdl3-bridge] unsupported SDL_DYNAPI apiver=%u (expected %u)\n",

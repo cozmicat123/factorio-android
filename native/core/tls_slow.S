@@ -73,3 +73,5 @@ fa_tls_slow:
     ldp x29, x30, [sp], #176
     ret
     .size fa_tls_slow, .-fa_tls_slow
+
+    .section .note.GNU-stack,"",%progbits

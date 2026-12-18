@@ -19,16 +19,17 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Validate shell scripts and workflow YAML
+      - name: Validate shell scripts (bash -n & shellcheck) and workflow YAML
         run: |
           set -euo pipefail
           for f in *.sh; do
             echo "Checking syntax: ${f}"
             bash -n "${f}"
+            shellcheck -S error "${f}"
           done
           python3 -c 'import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob(".github/workflows/*.yml")]; print("YAML OK")'
 
-      - name: Check repo hygiene (no secrets or stray binaries)
+      - name: Check repo hygiene (no secrets or tracked binaries)
         run: |
           set -euo pipefail
           if git ls-files | grep -E '\.(so|apk|zip|tar\.xz|tar\.gz|7z|bin|img)$'; then
@@ -39,6 +40,37 @@ jobs:
             echo "ERROR: Potential secret detected in tracked files"
             exit 1
           fi
+
+  host-asan-ubsan-tests:
+    runs-on: ubuntu-24.04
+    needs: lint-and-hygiene
+    steps:
+      - name: Checkout with MojoSDL header submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 1
+
+      - name: Build & run SDL3_bridge unit tests under ASan + UBSan
+        run: |
+          set -euo pipefail
+          mkdir -p build-host-tests
+          SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          WARN="-Wall -Wextra -Werror -Wshadow -Wundef -Wstrict-prototypes -Wmissing-prototypes"
+          clang -std=c17 -O1 -g -fPIC -shared ${SAN} ${WARN} \
+            -Ithird_party/MojoSDL/src/dynapi \
+            native/sdl_bridge/sdl3_bridge.c \
+            -o build-host-tests/libSDL3_bridge.so -ldl
+          clang -std=c17 -O1 -g -fPIC -shared ${SAN} ${WARN} \
+            native/tests/mock_sdl3.c \
+            -o build-host-tests/libmock_sdl3.so
+          clang -std=c17 -O1 -g ${SAN} ${WARN} \
+            -Ithird_party/MojoSDL/src/dynapi \
+            native/tests/test_sdl3_bridge.c \
+            -o build-host-tests/test_sdl3_bridge -ldl
+          ./build-host-tests/test_sdl3_bridge \
+            "$(pwd)/build-host-tests/libSDL3_bridge.so" \
+            "$(pwd)/build-host-tests/libmock_sdl3.so"
 
   build-native-arm64:
     runs-on: ubuntu-24.04
@@ -76,7 +108,19 @@ jobs:
         run: |
           cmake --build build-android-arm64 -j"$(nproc)"
 
-      - name: Audit built ELF artifacts (ABI, 16KB page align, TLS align, symbols)
+      - name: Static analysis (NDK clang-tidy on native/)
+        run: |
+          set -euo pipefail
+          TIDY="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang-tidy"
+          test -x "${TIDY}"
+          CHECKS="-*,clang-analyzer-core.*,clang-analyzer-deadcode.*,clang-analyzer-nullability.*,clang-analyzer-unix.*,bugprone-infinite-loop,bugprone-sizeof-expression,bugprone-suspicious-memset-usage,bugprone-suspicious-string-compare,bugprone-macro-parentheses,bugprone-branch-clone,bugprone-redundant-branch-condition"
+          "${TIDY}" -p build-android-arm64 \
+            --header-filter='^.*/native/.*$' \
+            --checks="${CHECKS}" \
+            --warnings-as-errors='*' \
+            native/core/*.c native/sdl_bridge/*.c
+
+      - name: Audit built ELF artifacts (ABI, 16KB page align, NX stack, no TEXTREL, TLS align, symbols)
         run: |
           set -euo pipefail
           BIN_DIR="build-android-arm64/bin"
@@ -91,10 +135,33 @@ jobs:
             echo "=== ${f} ==="
             "${READELF}" -h "${path}" | grep -q 'Machine:.*AArch64'
             "${READELF}" -d "${path}" | grep NEEDED || true
+
+            # Disallow libc++_shared.so under c++_static
             if "${READELF}" -d "${path}" | grep -q 'libc++_shared.so'; then
               echo "ERROR: ${f} unexpectedly links libc++_shared.so under c++_static"
               exit 1
             fi
+
+            # Disallow TEXTREL (rejected by Android API 23+)
+            if "${READELF}" -d "${path}" | grep -q 'TEXTREL'; then
+              echo "ERROR: ${f} contains TEXTREL"
+              exit 1
+            fi
+
+            # Verify non-executable stack (GNU_STACK must not have E flag)
+            stack_flags=$("${READELF}" -lW "${path}" | awk '$1=="GNU_STACK" {print $7}')
+            if [[ "${stack_flags}" == *E* ]]; then
+              echo "ERROR: ${f} has executable GNU_STACK (${stack_flags})"
+              exit 1
+            fi
+
+            # Verify PT_TLS alignment >= 64 (0x40) if present
+            tls_align=$("${READELF}" -lW "${path}" | awk '$1=="TLS" {print $NF}')
+            if [ -n "${tls_align}" ]; then
+              echo "  PT_TLS align: ${tls_align}"
+              python3 -c "import sys; a=int(sys.argv[1], 0); assert a >= 64, f'PT_TLS align {a} < 64'" "${tls_align}"
+            fi
+
             # Verify 16 KB (2**14 = 16384) PT_LOAD alignment on shared libraries
             if [[ "${f}" == *.so ]]; then
               "${OBJDUMP}" -p "${path}" | grep 'LOAD' | while read -r line; do
@@ -109,9 +176,4 @@ jobs:
 
           # Verify SDL3_DYNAMIC_API bridge symbol
           "${NM}" -D "${BIN_DIR}/libSDL3_bridge.so" | grep -q ' T SDL_DYNAPI_entry$'
-          echo "SDL_DYNAPI_entry export verified."
-
-          # Verify ARM64 Bionic PT_TLS alignment >= 64 (0x40)
-          tls_align=$("${READELF}" -lW "${BIN_DIR}/factorio-cli" | awk '$1=="TLS" {print $NF}')
-          echo "factorio-cli PT_TLS align: ${tls_align}"
-          python3 -c "import sys; a=int(sys.argv[1], 0); assert a >= 64, f'PT_TLS align {a} < 64'" "${tls_align}"
+          echo "All ELF ABI & security audits passed."

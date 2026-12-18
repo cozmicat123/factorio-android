@@ -191,7 +191,7 @@ static void apply_relocations(fa_image *img) {
             uint64_t *where = (uint64_t *)(img->base + table[i].r_offset);
             uint32_t type = ELF64_R_TYPE(table[i].r_info);
             uint32_t si = ELF64_R_SYM(table[i].r_info);
-            const Elf64_Sym *sym = si ? &dynsym[si] : NULL;
+            const Elf64_Sym *sym = (si && dynsym) ? &dynsym[si] : NULL;
             switch (type) {
                 case R_AARCH64_NONE:
                     break;

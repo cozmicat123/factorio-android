@@ -5,6 +5,8 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 if(ANDROID)
     add_link_options(-Wl,-z,max-page-size=16384)
 endif()
@@ -15,6 +17,13 @@ option(FACTORIO_BUILD_CLI "Build Termux/Android CLI loader binary (factorio-cli)
 # Place all runtime artifacts in a single directory so dlopen finds sibling .so files cleanly.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+set(FA_STRICT_C_FLAGS
+    -Wall -Wextra -Werror
+    -Wshadow -Wundef -Wnull-dereference
+    -Wstrict-prototypes -Wmissing-prototypes
+    -Werror=format-security
+)
 
 # ---------------------------------------------------------------------------
 # 1. Layer 1 Bionic shim: Yarpopcat08/BionicExtras (pinned submodule, untouched)
@@ -38,6 +47,8 @@ add_subdirectory(third_party/mimalloc)
 # ---------------------------------------------------------------------------
 if(FACTORIO_BUILD_MOJOSDL)
     add_subdirectory(third_party/mojoexec)
+    # Upstream mojoexec uses bool/true/false in C17 without <stdbool.h>
+    target_compile_options(mojoexec PRIVATE -include stdbool.h)
 
     set(SDL_SHARED ON CACHE BOOL "" FORCE)
     set(SDL_STATIC OFF CACHE BOOL "" FORCE)
@@ -64,9 +75,8 @@ target_include_directories(factorio_loader PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/native/core"
 )
 target_compile_options(factorio_loader PRIVATE
-    -Wall -Wextra -Werror
+    $<$<COMPILE_LANGUAGE:C>:${FA_STRICT_C_FLAGS}>
 )
-target_link_options(factorio_loader INTERFACE -Wl,-z,max-page-size=16384)
 target_link_libraries(factorio_loader PUBLIC mimalloc-static dl)
 if(ANDROID)
     target_link_libraries(factorio_loader PUBLIC log)
@@ -81,8 +91,7 @@ add_library(SDL3_bridge SHARED
 target_include_directories(SDL3_bridge PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/MojoSDL/src/dynapi"
 )
-target_compile_options(SDL3_bridge PRIVATE -Wall -Wextra -Werror)
-target_link_options(SDL3_bridge PRIVATE -Wl,-z,max-page-size=16384)
+target_compile_options(SDL3_bridge PRIVATE ${FA_STRICT_C_FLAGS})
 target_link_libraries(SDL3_bridge PRIVATE dl)
 set_target_properties(SDL3_bridge PROPERTIES
     OUTPUT_NAME "SDL3_bridge"
@@ -96,7 +105,7 @@ if(FACTORIO_BUILD_CLI)
     add_executable(factorio-cli
         native/core/entry_cli.c
     )
-    target_compile_options(factorio-cli PRIVATE -Wall -Wextra -Werror)
+    target_compile_options(factorio-cli PRIVATE ${FA_STRICT_C_FLAGS})
     target_link_libraries(factorio-cli PRIVATE factorio_loader)
     add_dependencies(factorio-cli bionicextras SDL3_bridge)
 endif()
