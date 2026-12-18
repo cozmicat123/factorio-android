@@ -12,12 +12,18 @@ shift 2
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PROJECT="$(basename "$ROOT")"
 DL_DIR="${HOME}/storage/downloads"
-DL_NAME="out-${PROJECT}.txt"
+DL_PREFIX="out-${PROJECT}"
+DL_NAME="${DL_PREFIX}.txt"
 DL_FILE="${DL_DIR}/${DL_NAME}"
 LOG_DIR="${ROOT}/.cache"
+CHUNK_MAX_BYTES="${RUN_CHUNK_BYTES:-180000}"
+
 mkdir -p "${LOG_DIR}"
 LOG="${LOG_DIR}/${RUN_NAME}.txt"
-rm -f "${LOG}" "${DL_FILE}"
+rm -f "${LOG}" "${LOG_DIR}/${DL_PREFIX}"*.txt
+if [ -d "${DL_DIR}" ]; then
+  rm -f "${DL_DIR}/${DL_PREFIX}"*.txt
+fi
 
 exec 3>&1 4>&2
 START_TS="$(date +%s)"
@@ -46,18 +52,74 @@ finish() {
   fi
   exec 1>&3 2>&4
   printf '\nFINAL_EXIT_CODE=%d\n' "${rc}" >> "${LOG}"
-  local sha
-  sha="$(sha256sum "${LOG}" | awk '{print $1}')"
-  printf '<<<END_OF_FILE: %s | run=%s | sha256=%s>>>\n' "${DL_NAME}" "${RUN_NAME}" "${sha}" >> "${LOG}"
-  if [ -d "${DL_DIR}" ]; then
-    rm -f "${DL_FILE}"
-    cp "${LOG}" "${DL_FILE}"
-    printf '[%s] DONE (exit=%d) | Attach: /sdcard/Download/%s | sha256=%s\n' \
-      "$(date +%H:%M:%S)" "${rc}" "${DL_NAME}" "${sha}"
-  else
-    printf '[%s] DONE (exit=%d) | Log: %s | sha256=%s\n' \
-      "$(date +%H:%M:%S)" "${rc}" "${LOG}" "${sha}"
-  fi
+
+  python3 - "${LOG}" "${DL_DIR}" "${DL_PREFIX}" "${RUN_NAME}" "${CHUNK_MAX_BYTES}" "${rc}" <<'PYEOF'
+import hashlib, os, sys
+
+log_path, dl_dir, dl_prefix, run_name, max_bytes_s, rc_s = sys.argv[1:7]
+max_bytes = int(max_bytes_s)
+rc = int(rc_s)
+
+with open(log_path, "rb") as f:
+    raw = f.read()
+
+full_sha = hashlib.sha256(raw).hexdigest()
+lines = raw.splitlines(keepends=True)
+total_lines = len(lines)
+total_bytes = len(raw)
+
+chunks = []
+cur = []
+cur_bytes = 0
+start_line = 1
+for idx, ln in enumerate(lines, 1):
+    if cur and cur_bytes + len(ln) > max_bytes:
+        chunks.append((start_line, idx - 1, b"".join(cur)))
+        cur = [ln]
+        cur_bytes = len(ln)
+        start_line = idx
+    else:
+        cur.append(ln)
+        cur_bytes += len(ln)
+if cur or not chunks:
+    chunks.append((start_line, total_lines, b"".join(cur)))
+
+n_parts = len(chunks)
+out_dir = dl_dir if os.path.isdir(dl_dir) else os.path.dirname(log_path)
+if os.path.isdir(dl_dir):
+    for name in os.listdir(dl_dir):
+        if name.startswith(dl_prefix) and name.endswith(".txt"):
+            try:
+                os.remove(os.path.join(dl_dir, name))
+            except OSError:
+                pass
+
+written = []
+for part_idx, (l_start, l_end, payload) in enumerate(chunks, 1):
+    fname = f"{dl_prefix}.txt" if n_parts == 1 else f"{dl_prefix}-part{part_idx}of{n_parts}.txt"
+    fpath = os.path.join(out_dir, fname)
+    part_sha = hashlib.sha256(payload).hexdigest()
+    header = (
+        f"<<<PART {part_idx}/{n_parts} | run={run_name} | lines={l_start}-{l_end}/{total_lines} "
+        f"| part_bytes={len(payload)}/{total_bytes} | truncated=NO>>>\n"
+    ).encode()
+    footer = (
+        f"\n<<<END_OF_PART {part_idx}/{n_parts} | file={fname} | run={run_name} "
+        f"| lines={l_start}-{l_end}/{total_lines} | part_sha256={part_sha} | full_sha256={full_sha}>>>\n"
+    ).encode()
+    with open(fpath, "wb") as out:
+        out.write(header)
+        out.write(payload)
+        out.write(footer)
+    written.append(fname)
+
+if os.path.isdir(dl_dir):
+    attach_list = ", ".join(f"/sdcard/Download/{w}" for w in written)
+    print(f"DONE (exit={rc}) | parts={n_parts} | lines={total_lines} | bytes={total_bytes} | full_sha256={full_sha}")
+    print(f"Attach: {attach_list}")
+else:
+    print(f"DONE (exit={rc}) | parts={n_parts} | dir={out_dir} | files={written} | full_sha256={full_sha}")
+PYEOF
   exit "${rc}"
 }
 trap finish EXIT

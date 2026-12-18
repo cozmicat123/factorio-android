@@ -1,43 +1,52 @@
 # STATE.md — factorio-android
-Active Phase: Phase 0 — Deep Research Gate (HARD STOP: do NOT start Phase 1 in this chat)
-Next: Verify Factorio Linux arm64 binary availability/ELF requirements, inspect local Termux/Android 17 constraints, and begin primary-source survey of prior art and candidate leads.
-Stop When: Phase 0 Go/No-Go verdict + evidence-backed architecture options (covering ELF/libc, graphics for Adreno + Mali, windowing/input/audio, and maintainability) are delivered and signed off by owner.
+Active Phase: Phase 1 — Core Native Loader, Bionic Shim & Headless Smoke (HARD STOP: do NOT start Phase 2 in this chat)
+Next: Set up repo layout, pinned submodules (`Yarpopcat08/BionicExtras`, `microsoft/mimalloc`, `MojoLauncher/mojoexec`, `MojoLauncher/MojoSDL`), GitHub Actions NDK build workflow, C17 in-process ELF loader + 2-layer Bionic ABI shim + `SDL3_DYNAMIC_API` bridge, and verify Factorio 2.1.23 demo headless `--version`/`--benchmark` execution on OnePlus 12.
+Stop When: Unmodified Factorio 2.1.23 `arm64` binary loads cleanly via our C17 in-process ELF loader + 2-layer Bionic shim on unrooted Android 17 (OnePlus 12) and passes `--version` and a headless `--benchmark` run with zero unresolved symbols or crashes, committed/pushed on `dev` with green CI.
 
 ## Setup, Targets & Pins
 - **Repo:** `~/factorio-android` (branch `dev`, default `main`) = `https://github.com/cozmicat123/factorio-android`
-- **Pack output:** `/sdcard/Download/pack-factorio-android.txt` (generated via `./pack.sh`)
-- **Dev machine:** OnePlus 12 (`CPH2573`), YAAP Vanilla Android 17 (no GApps), unrooted Termux-only, 27W TEC cooler.
-- **Project target:** Public — unrooted Android `arm64` devices (Adreno, Mali, etc.), fully playable Factorio (at par with or better than PocketFoundry), zero `proot`/VM overhead.
-- **Upstream / Reference Pins:** None locked yet (Phase 0).
+- **Pack output:** `/sdcard/Download/pack-factorio-android.txt` (via `./pack.sh`; excludes `KNOWLEDGE.md`)
+- **Deep ROM:** `KNOWLEDGE.md` (committed in repo; read on demand only; never trust blindly)
+- **Dev machine:** OnePlus 12 (`CPH2573`), YAAP Vanilla Android 17 (`SDK 37`), unrooted Termux-only, `/dev/kgsl-3d0` accessible, 27W TEC cooler.
+- **Project target:** Public — unrooted Android `arm64-v8a` (`minSdk 29`), Adreno + Mali + PowerVR + Xclipse, zero `proot`/X11/`libhybris` overhead, zero telemetry.
+- **Upstream Pins:** To be pinned as submodules/manifests in Phase 1 & 2 (`Turnip-v27.0.0-20261215-r2-Banners-AIO.zip` `3ce7068f30` verified reference on A750).
 
-## Unverified Candidate Leads (Owner Awareness Only — NOT Decisions)
-Evaluate, replace, or discard strictly on Phase 0 primary evidence:
-- **Libc / ELF / Loader leads:** `Yarpopcat08/BionicExtras`, `patchelf`, `MojoLauncher/mojoexec`, `PocketFoundry` (glibc + libhybris + Termux:X11 reference).
-- **Windowing / Input / Graphics leads:** `MojoLauncher/MojoSDL`, `MojoLauncher/glfw`, `MojoLauncher/LTW` (broad GPU / Mali relevance), upstream Mesa `freedreno` & `zink` (`android_stub`), `MJLauncher justicia-h2` APK prebuilts, `Banners-AIO` Turnip.
-- **Existing owner reference data:** `cozmicat123/turnip-audit-a750` (Adreno 750 / Turnip reports; reuse only what is directly relevant).
-- **Maintenance idea (unverified suggestion):** Submodule upstream repos + clean minimal declarative patches to avoid hardcoding and AI bloat.
-
-## Locked Architecture & Invariants
-- None yet (filled only after Phase 0 Go verdict with exact source/report citations).
+## Locked Architecture & Invariants (Signed Off 2026-12-18)
+- **Runtime (Option A — True Android-Native):** C17 in-process ELF loader (maps untouched Factorio PIE + local-exec TLS trampoline) + 2-layer Bionic shim (`Yarpopcat08/BionicExtras` submodule + isolated 6-item ABI override layer + `mimalloc`) + `_exit()` on game end. Zero Factorio C++ binary-offset hooks.
+- **Window / Input / Audio:** `MojoLauncher/MojoSDL` (`SDL 3.5.0`) + minimal `SDL_DYNAPI_entry` bridge hooked via official `SDL3_DYNAMIC_API` env var; built-in `AAudio` (`SDL_ANDROID_LOW_LATENCY_AUDIO=0`).
+- **Graphics & AdrenoTools (Pluggable `RenderBackend`):** `MojoLauncher/mojoexec` for AdrenoTools `.zip` loading; CI-built Mesa 27.x (`Zink` + `Freedreno KGSL` + `llvmpipe` using `whitebelyash` ANW/Kopper + `lfdevs` KGSL fixes); patched `MojoLauncher/LTW` (7 Factorio patches); standalone GL texture/ASTC/ETC2/EAC + Low-sprite shim for Mali/PowerVR & low RAM; automated driver self-check. No `MobileGlues` in core APK.
+- **Storage & Lifecycle:** Default unpack/run in `getFilesDir()` (raw ext4/F2FS, zero FUSE, zero root) with `DocumentsProvider` exposing `saves/`/`mods/`/`config/`/`blueprints/`/`scenarios/` to Files app + optional `MANAGE_EXTERNAL_STORAGE` for direct `/sdcard` import; native multithreaded `liblzma`; proper Foreground Service; NO `android:isGame` / `appCategory="game"`.
+- **Controls, UI & Languages:** Dual Gamepad + Mouse & Keys overlay (trackpad box, sticky Shift/Ctrl, context sets, layout editor, hardware auto-handoff, instant blueprint paste); flat dark classic Android Views (no Compose/Material animation bloat); **C17** native core + **Java 17** (`VERSION_17`, `coreLibraryDesugaring` OFF, `minSdk 29` native APIs, R8).
 
 ## File Map (compact)
-- `AGENTS.md`: Project rules, hard gates, and owner Termux workflow.
-- `STATE.md`: Single rolling project memory (target <= 80–100 lines).
-- `pack.sh`: Generates `/sdcard/Download/pack-factorio-android.txt` handoff bundle.
-- `run.sh`: Fail-safe command runner logging to `/sdcard/Download/out-factorio-android.txt`.
+- `AGENTS.md`: Project rules, hard gates, 2-tier memory protocol, and Phase 0–5 roadmap.
+- `STATE.md`: Rolling working memory ("RAM", target <= 80–100 lines, packed).
+- `KNOWLEDGE.md`: Verified Phase 0 deep reference ("ROM", NOT packed, read on demand).
+- `pack.sh`: Generates `/sdcard/Download/pack-factorio-android.txt`.
+- `run.sh`: Auto-cleaning, auto-chunking runner with SHA256 truncation detection.
 
 ## Decision Log & Dead Ends (do not retry failed paths)
 | Decision | Why (with evidence) | Dead Ends Ruled Out |
 | --- | --- | --- |
-| — | Pending Phase 0 | `proot` / VM / container overhead (hard constraint) |
+| Option A Android-native Bionic + `SDL3_DYNAMIC_API` | Zero X11/glibc/`libhybris` overhead; enables AdrenoTools `.zip`; keeps Factorio binary untouched | `proot`/VM/X11/`libhybris`; on-disk ELF binary patching; Factorio C++ offset hooks |
+| `MojoSDL` + `mojoexec` + `AAudio` (`LOW_LATENCY=0`) | Native AdrenoTools + EGL/Vulkan hooks + built-in audio (29 vs 119 ms/s CPU) | Custom audio socket bridge; `android:isGame` (halves UPS) |
+| CI Mesa 27.x + patched `LTW` + standalone ASTC/Low shim | `MojoLauncher/mesa-unified2` private; `MobileGlues` bloated/hacky (`MojoLauncher` #602/#174) | Bundling `MobileGlues` in core; shipping stale APK `.so` dumps |
+| `getFilesDir()` + `DocumentsProvider` + C17/Java 17 | Raw F2FS speed, rootless Files-app copy/move, zero desugaring/Compose bloat | Running from FUSE `/sdcard` by default; `coreLibraryDesugaring` / Compose |
 
 ## Verified Facts (checked on source/device — do not re-research)
-- None yet (Phase 0).
+- Factorio `2.1.23` `arm64` PIE: 248 MB, 3 `DT_NEEDED`, 437 UND dynsyms (49 missing in Android 17 Bionic), `SDL3_DYNAMIC_API` enabled, `.symtab` present (`KNOWLEDGE.md` §2–3).
+- `BionicExtras` misses 6 Linux-vs-Bionic ABI divergences (TLS, `addrinfo`, `sigaction`, `sysconf`, GNU locale, `__cxa_thread_atexit_impl`); all mapped in `KNOWLEDGE.md` §3.
+- `MojoLauncher` `nightly` (`2026-12-17`) uses Mesa `26.3.2` (Freedreno KGSL + Zink); public Android-native patches live in `whitebelyash/mesa-unified` + KGSL fixes in `lfdevs` (`KNOWLEDGE.md` §4).
 
 ## Milestones & Open Items
-- [ ] Phase 0: Deep Research Gate & Go/No-Go Verdict
-- [ ] Phase 1+: Defined after Phase 0 sign-off
-- **Open items / Untested:** Factorio Linux `arm64` binary availability & exact ELF/GL/SDL/audio requirements; Android 17 unrooted linker/SELinux/seccomp limits; Adreno + Mali graphics path parity; zero-proot launch/packaging UX.
+- [x] Phase 0: Deep Research Gate & Go/No-Go Verdict (GO — signed off 2026-12-18)
+- [ ] Phase 1: Core Native Loader, Bionic Shim & Headless Smoke
+- [ ] Phase 2: Graphics Backends, AdrenoTools & On-Device Benchmark
+- [ ] Phase 3: Android App Shell, Storage & Audio
+- [ ] Phase 4: Playable Controls, Input & Lifecycle Polish
+- [ ] Phase 5: Final Audit, Thermal Endurance & Release
 
 ## Log
-- 2026-12-18: Repo initialized (pre-Phase 0 neutral bootstrap).
+- 2026-12-18: Repo initialized.
+- 2026-12-18: Upgraded `run.sh` (auto-clear old outs + 180 KB auto-chunk + SHA256 truncation checks).
+- 2026-12-18: Completed Phase 0 (all 110 PocketFoundry releases, Factorio 2.1.23 ELF, Bionic ABI, `BionicExtras`, FNative ref, `mojoexec`/`MojoSDL`/`LTW`/`MobileGlues`, Mesa forks); owner signed off Option A; wrote `KNOWLEDGE.md` and advanced to Phase 1.
