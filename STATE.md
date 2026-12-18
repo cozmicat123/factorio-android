@@ -8,6 +8,7 @@ Stop When: All Phase 2 rendering backends (Zink+Turnip, Freedreno KGSL, patched 
 - **Pack output:** `/sdcard/Download/pack-factorio-android.txt` (via `./pack.sh`; excludes `KNOWLEDGE.md`)
 - **Deep ROM:** `KNOWLEDGE.md` (committed in repo; read on demand only; never trust blindly)
 - **Dev machine:** OnePlus 12 (`CPH2573`), YAAP Vanilla Android 17 (`SDK 37`), unrooted Termux-only, `/dev/kgsl-3d0` accessible, 27W TEC cooler.
+- **Local test assets (untracked):** Owner is staging the full Linux `arm64` Factorio `.tar.xz` in `~/storage/downloads/` before Phase 2 (verify `linux-arm64`, unpack into gitignored `.cache/` for testing; never commit or delete the archive).
 - **Project target:** Public — unrooted Android `arm64-v8a` (`minSdk 29`), Adreno + Mali + PowerVR + Xclipse, zero `proot`/X11/`libhybris` overhead, zero telemetry.
 - **Pinned Submodules (Phase 1):** `BionicExtras` (`2e8a3741`), `mimalloc` v3.7.2 (`d152301e`), `mojoexec` (`52e770a6`), `MojoSDL` (`b997051f`). Reference Adreno driver: `Turnip-v27.0.0-20261215-r2-Banners-AIO.zip` (`3ce7068f30`).
 
