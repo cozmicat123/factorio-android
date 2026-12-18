@@ -133,30 +133,36 @@ jobs:
             path="${BIN_DIR}/${f}"
             test -f "${path}"
             echo "=== ${f} ==="
-            "${READELF}" -h "${path}" | grep -q 'Machine:.*AArch64'
-            "${READELF}" -d "${path}" | grep NEEDED || true
+
+            hdr=$("${READELF}" -h "${path}")
+            grep -q 'Machine:.*AArch64' <<< "${hdr}"
+
+            dyn=$("${READELF}" -d "${path}")
+            grep 'NEEDED' <<< "${dyn}" || true
 
             # Disallow libc++_shared.so under c++_static
-            if "${READELF}" -d "${path}" | grep -q 'libc++_shared.so'; then
+            if grep -q 'libc++_shared.so' <<< "${dyn}"; then
               echo "ERROR: ${f} unexpectedly links libc++_shared.so under c++_static"
               exit 1
             fi
 
             # Disallow TEXTREL (rejected by Android API 23+)
-            if "${READELF}" -d "${path}" | grep -q 'TEXTREL'; then
+            if grep -q 'TEXTREL' <<< "${dyn}"; then
               echo "ERROR: ${f} contains TEXTREL"
               exit 1
             fi
 
+            phdrs=$("${READELF}" -lW "${path}")
+
             # Verify non-executable stack (GNU_STACK must not have E flag)
-            stack_flags=$("${READELF}" -lW "${path}" | awk '$1=="GNU_STACK" {print $7}')
+            stack_flags=$(awk '$1=="GNU_STACK" {for(i=7;i<NF;i++) printf "%s", $i}' <<< "${phdrs}")
             if [[ "${stack_flags}" == *E* ]]; then
               echo "ERROR: ${f} has executable GNU_STACK (${stack_flags})"
               exit 1
             fi
 
             # Verify PT_TLS alignment >= 64 (0x40) if present
-            tls_align=$("${READELF}" -lW "${path}" | awk '$1=="TLS" {print $NF}')
+            tls_align=$(awk '$1=="TLS" {print $NF}' <<< "${phdrs}")
             if [ -n "${tls_align}" ]; then
               echo "  PT_TLS align: ${tls_align}"
               python3 -c "import sys; a=int(sys.argv[1], 0); assert a >= 64, f'PT_TLS align {a} < 64'" "${tls_align}"
@@ -164,16 +170,18 @@ jobs:
 
             # Verify 16 KB (2**14 = 16384) PT_LOAD alignment on shared libraries
             if [[ "${f}" == *.so ]]; then
-              "${OBJDUMP}" -p "${path}" | grep 'LOAD' | while read -r line; do
+              pheaders=$("${OBJDUMP}" -p "${path}")
+              while IFS= read -r line; do
                 echo "  ${line}"
-                echo "${line}" | grep -qE 'align 2\*\*(1[4-9]|[2-9][0-9])' || {
+                if ! grep -qE 'align 2\*\*(1[4-9]|[2-9][0-9])' <<< "${line}"; then
                   echo "ERROR: ${f} PT_LOAD not 16KB-aligned: ${line}"
                   exit 1
-                }
-              done
+                fi
+              done < <(grep 'LOAD' <<< "${pheaders}")
             fi
           done
 
           # Verify SDL3_DYNAMIC_API bridge symbol
-          "${NM}" -D "${BIN_DIR}/libSDL3_bridge.so" | grep -q ' T SDL_DYNAPI_entry$'
+          bridge_syms=$("${NM}" -D "${BIN_DIR}/libSDL3_bridge.so")
+          grep -q ' T SDL_DYNAPI_entry$' <<< "${bridge_syms}"
           echo "All ELF ABI & security audits passed."
