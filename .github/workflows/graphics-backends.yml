@@ -122,7 +122,8 @@ jobs:
             path="${OUT}/${f}"
             test -f "${path}"
             echo "=== AUDIT ${f} ==="
-            "${READELF}" -h "${path}" | grep -q 'Machine:.*AArch64'
+            hdr=$("${READELF}" -h "${path}")
+            grep -q 'Machine:.*AArch64' <<< "${hdr}"
             dyn=$("${READELF}" -d "${path}")
             grep -E 'NEEDED|SONAME' <<< "${dyn}" || true
             if grep -qE 'libc\+\+_shared\.so|TEXTREL' <<< "${dyn}"; then
@@ -144,16 +145,19 @@ jobs:
           done
 
           # Verify zero anti-reuse / sabotage symbols in libEGL_mesa.so
-          if "${NM}" -D "${OUT}/libEGL_mesa.so" | grep -q 'arc4random_buf'; then
+          egl_syms=$("${NM}" -D "${OUT}/libEGL_mesa.so")
+          if grep -q 'arc4random_buf' <<< "${egl_syms}"; then
             echo "ERROR: unexpected arc4random_buf in libEGL_mesa.so"
             exit 1
           fi
           # Verify MojoExec Vulkan hook & Factorio Zink patches are present in libgallium_dri.so
-          strings "${OUT}/libgallium_dri.so" | grep -q 'libmjlvlk.so'
-          strings "${OUT}/libgallium_dri.so" | grep -q 'ZINK_HIDE_EXTENSIONS'
-          strings "${OUT}/libgallium_dri.so" | grep -q 'Mesa 26.3.2'
+          dri_strs=$(strings "${OUT}/libgallium_dri.so")
+          grep -q 'libmjlvlk.so' <<< "${dri_strs}"
+          grep -q 'ZINK_HIDE_EXTENSIONS' <<< "${dri_strs}"
+          grep -q 'Mesa 26.3.2' <<< "${dri_strs}"
           # Verify timeline layer entrypoints
-          "${NM}" -D --defined-only "${OUT}/libVkLayer_khronos_timeline_semaphore.so" | grep -q 'vkGetInstanceProcAddr'
+          tl_syms=$("${NM}" -D --defined-only "${OUT}/libVkLayer_khronos_timeline_semaphore.so")
+          grep -q 'vkGetInstanceProcAddr' <<< "${tl_syms}"
           echo "All Mesa + timeline ELF audits passed."
 
       - name: Upload Mesa + timeline artifacts
@@ -224,7 +228,8 @@ jobs:
           sha256sum "${path}" > "${OUT}/SHA256SUMS.txt"
           cat "${OUT}/SHA256SUMS.txt"
 
-          "${READELF}" -h "${path}" | grep -q 'Machine:.*AArch64'
+          hdr=$("${READELF}" -h "${path}")
+          grep -q 'Machine:.*AArch64' <<< "${hdr}"
           dyn=$("${READELF}" -d "${path}")
           grep -E 'NEEDED|SONAME' <<< "${dyn}" || true
           if grep -qE 'libc\+\+_shared\.so|TEXTREL' <<< "${dyn}"; then
@@ -244,9 +249,11 @@ jobs:
             fi
           done < <("${OBJDUMP}" -p "${path}" | grep 'LOAD')
 
-          "${NM}" -D --defined-only "${path}" | grep -q 'eglGetProcAddress'
-          "${NM}" -D --defined-only "${path}" | grep -q 'glBufferData'
-          strings "${path}" | grep -q 'OpenLTW'
+          ltw_syms=$("${NM}" -D --defined-only "${path}")
+          grep -q 'eglGetProcAddress' <<< "${ltw_syms}"
+          grep -q 'glBufferData' <<< "${ltw_syms}"
+          ltw_strs=$(strings "${path}")
+          grep -q 'OpenLTW' <<< "${ltw_strs}"
           echo "All LTW ELF audits passed."
 
       - name: Upload LTW artifact
