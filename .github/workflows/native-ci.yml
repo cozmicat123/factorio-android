@@ -30,7 +30,7 @@ jobs:
       - name: Validate shell scripts (bash -n & shellcheck) and workflow YAML
         run: |
           set -euo pipefail
-          for f in *.sh; do
+          for f in *.sh scripts/graphics/*.sh; do
             echo "Checking syntax: ${f}"
             bash -n "${f}"
             shellcheck -S error "${f}"

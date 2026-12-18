@@ -1,0 +1,257 @@
+name: Graphics Backends Android ARM64 CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'patches/mesa/**'
+      - 'patches/ltw/**'
+      - 'patches/timeline/**'
+      - 'scripts/graphics/**'
+      - '.github/workflows/graphics-backends.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'patches/mesa/**'
+      - 'patches/ltw/**'
+      - 'patches/timeline/**'
+      - 'scripts/graphics/**'
+      - '.github/workflows/graphics-backends.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MESA_VERSION: '26.3.2'
+  MESA_URL: 'https://archive.mesa3d.org/mesa-26.3.2.tar.xz'
+  MESA_SHA256: 'a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
+  LTW_REPO: 'https://github.com/MojoLauncher/LTW.git'
+  LTW_REF: '0d2adfb90f25dba459f6281c0170df09b4f49e8f'
+  VEL_REPO: 'https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git'
+  VEL_TAG: 'vulkan-sdk-1.4.370.0'
+
+jobs:
+  build-mesa-and-timeline:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Compute build cache key
+        id: key
+        run: |
+          set -euo pipefail
+          NDK_VER="$(basename "${ANDROID_NDK_HOME}")"
+          KEY_HASH="$(cat patches/mesa/*.patch patches/timeline/*.patch scripts/graphics/build-mesa.sh scripts/graphics/mesa-android.crossfile scripts/graphics/build-timeline.sh | sha256sum | awk '{print substr($1,1,16)}')"
+          echo "artifact_key=mesa-${MESA_VERSION}-timeline-${VEL_TAG}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
+          echo "ccache_key=ccache-mesa-${MESA_VERSION}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
+          echo "ccache_prefix=ccache-mesa-${MESA_VERSION}-${NDK_VER}-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached built Mesa + timeline artifacts
+        id: artifact-cache
+        uses: actions/cache@v5
+        with:
+          path: out/mesa-timeline
+          key: ${{ steps.key.outputs.artifact_key }}
+
+      - name: Restore ccache
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.key.outputs.ccache_key }}
+          restore-keys: |
+            ${{ steps.key.outputs.ccache_prefix }}
+
+      - name: Install build dependencies (apt + isolated venv for meson>=1.5, mako, pyyaml)
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential ccache ninja-build pkg-config \
+            flex bison glslang-tools gettext-base python3-venv
+          python3 -m venv "$RUNNER_TEMP/meson-venv"
+          "$RUNNER_TEMP/meson-venv/bin/pip" install --no-cache-dir 'meson>=1.5.0' mako pyyaml
+          echo "$RUNNER_TEMP/meson-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/meson-venv/bin/meson" --version
+
+      - name: Fetch & verify pinned Mesa 26.3.2 and Vulkan-ExtensionLayer
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src"
+          curl -fsSL --retry 4 --retry-delay 3 -o "$RUNNER_TEMP/src/mesa-${MESA_VERSION}.tar.xz" "${MESA_URL}"
+          echo "${MESA_SHA256}  $RUNNER_TEMP/src/mesa-${MESA_VERSION}.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/src/mesa-${MESA_VERSION}.tar.xz" -C "$RUNNER_TEMP/src"
+
+          git init -q "$RUNNER_TEMP/src/Vulkan-ExtensionLayer"
+          git -C "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" remote add origin "${VEL_REPO}"
+          git -C "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" fetch -q --depth 1 origin tag "${VEL_TAG}"
+          git -C "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" checkout -q --detach FETCH_HEAD
+
+      - name: Build Mesa 26.3.2 (zink + freedreno KGSL) & Khronos timeline layer
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p out/mesa-timeline
+          ccache -z || true
+          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
+          bash scripts/graphics/build-timeline.sh "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
+          ccache -s || true
+
+      - name: Audit Mesa & timeline ELF binaries (16KB align, NX, no TEXTREL, clean symbols)
+        run: |
+          set -euo pipefail
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          OBJDUMP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+          NM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          OUT="out/mesa-timeline"
+          ls -lh "${OUT}"
+          sha256sum "${OUT}"/*.so > "${OUT}/SHA256SUMS.txt"
+          cat "${OUT}/SHA256SUMS.txt"
+
+          for f in libEGL_mesa.so libgallium_dri.so libVkLayer_khronos_timeline_semaphore.so; do
+            path="${OUT}/${f}"
+            test -f "${path}"
+            echo "=== AUDIT ${f} ==="
+            "${READELF}" -h "${path}" | grep -q 'Machine:.*AArch64'
+            dyn=$("${READELF}" -d "${path}")
+            grep -E 'NEEDED|SONAME' <<< "${dyn}" || true
+            if grep -qE 'libc\+\+_shared\.so|TEXTREL' <<< "${dyn}"; then
+              echo "ERROR: forbidden libc++_shared.so or TEXTREL in ${f}"
+              exit 1
+            fi
+            phdrs=$("${READELF}" -lW "${path}")
+            stack_flags=$(awk '$1=="GNU_STACK" {for(i=7;i<NF;i++) printf "%s", $i}' <<< "${phdrs}")
+            if [[ "${stack_flags}" == *E* ]]; then
+              echo "ERROR: executable GNU_STACK in ${f}"
+              exit 1
+            fi
+            while IFS= read -r line; do
+              if ! grep -qE 'align 2\*\*(1[4-9]|[2-9][0-9])' <<< "${line}"; then
+                echo "ERROR: ${f} PT_LOAD not 16KB-aligned: ${line}"
+                exit 1
+              fi
+            done < <("${OBJDUMP}" -p "${path}" | grep 'LOAD')
+          done
+
+          # Verify zero anti-reuse / sabotage symbols in libEGL_mesa.so
+          if "${NM}" -D "${OUT}/libEGL_mesa.so" | grep -q 'arc4random_buf'; then
+            echo "ERROR: unexpected arc4random_buf in libEGL_mesa.so"
+            exit 1
+          fi
+          # Verify MojoExec Vulkan hook & Factorio Zink patches are present in libgallium_dri.so
+          strings "${OUT}/libgallium_dri.so" | grep -q 'libmjlvlk.so'
+          strings "${OUT}/libgallium_dri.so" | grep -q 'ZINK_HIDE_EXTENSIONS'
+          strings "${OUT}/libgallium_dri.so" | grep -q 'Mesa 26.3.2'
+          # Verify timeline layer entrypoints
+          "${NM}" -D --defined-only "${OUT}/libVkLayer_khronos_timeline_semaphore.so" | grep -q 'vkGetInstanceProcAddr'
+          echo "All Mesa + timeline ELF audits passed."
+
+      - name: Upload Mesa + timeline artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: graphics-mesa-timeline-arm64
+          path: out/mesa-timeline/
+          if-no-files-found: error
+
+  build-ltw:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Compute LTW cache key
+        id: key
+        run: |
+          set -euo pipefail
+          NDK_VER="$(basename "${ANDROID_NDK_HOME}")"
+          KEY_HASH="$(cat patches/ltw/*.patch scripts/graphics/build-ltw.sh | sha256sum | awk '{print substr($1,1,16)}')"
+          echo "artifact_key=ltw-${LTW_REF:0:10}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
+          echo "ccache_key=ccache-ltw-${LTW_REF:0:10}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached libltw.so
+        id: artifact-cache
+        uses: actions/cache@v5
+        with:
+          path: out/ltw
+          key: ${{ steps.key.outputs.artifact_key }}
+
+      - name: Restore ccache
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.key.outputs.ccache_key }}
+
+      - name: Install Ninja & ccache
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache
+
+      - name: Fetch pinned MojoLauncher/LTW & build patched libltw.so
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src/LTW" out/ltw
+          git init -q "$RUNNER_TEMP/src/LTW"
+          git -C "$RUNNER_TEMP/src/LTW" remote add origin "${LTW_REPO}"
+          git -C "$RUNNER_TEMP/src/LTW" fetch -q --depth 1 origin "${LTW_REF}"
+          git -C "$RUNNER_TEMP/src/LTW" checkout -q --detach FETCH_HEAD
+          bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" out/ltw
+
+      - name: Audit libltw.so ELF (16KB align, NX, no TEXTREL, symbols)
+        run: |
+          set -euo pipefail
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          OBJDUMP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+          NM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          OUT="out/ltw"
+          path="${OUT}/libltw.so"
+          test -f "${path}"
+          ls -lh "${path}"
+          sha256sum "${path}" > "${OUT}/SHA256SUMS.txt"
+          cat "${OUT}/SHA256SUMS.txt"
+
+          "${READELF}" -h "${path}" | grep -q 'Machine:.*AArch64'
+          dyn=$("${READELF}" -d "${path}")
+          grep -E 'NEEDED|SONAME' <<< "${dyn}" || true
+          if grep -qE 'libc\+\+_shared\.so|TEXTREL' <<< "${dyn}"; then
+            echo "ERROR: forbidden libc++_shared.so or TEXTREL in libltw.so"
+            exit 1
+          fi
+          phdrs=$("${READELF}" -lW "${path}")
+          stack_flags=$(awk '$1=="GNU_STACK" {for(i=7;i<NF;i++) printf "%s", $i}' <<< "${phdrs}")
+          if [[ "${stack_flags}" == *E* ]]; then
+            echo "ERROR: executable GNU_STACK in libltw.so"
+            exit 1
+          fi
+          while IFS= read -r line; do
+            if ! grep -qE 'align 2\*\*(1[4-9]|[2-9][0-9])' <<< "${line}"; then
+              echo "ERROR: libltw.so PT_LOAD not 16KB-aligned: ${line}"
+              exit 1
+            fi
+          done < <("${OBJDUMP}" -p "${path}" | grep 'LOAD')
+
+          "${NM}" -D --defined-only "${path}" | grep -q 'eglGetProcAddress'
+          "${NM}" -D --defined-only "${path}" | grep -q 'glBufferData'
+          strings "${path}" | grep -q 'OpenLTW'
+          echo "All LTW ELF audits passed."
+
+      - name: Upload LTW artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: graphics-ltw-arm64
+          path: out/ltw/
+          if-no-files-found: error

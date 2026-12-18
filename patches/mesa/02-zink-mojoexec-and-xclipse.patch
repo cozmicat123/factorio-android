@@ -1,0 +1,58 @@
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index d05df40..3620a01 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -39,6 +39,9 @@
+ 
+ #include "util/u_debug.h"
+ #include "util/u_dl.h"
++#ifdef DETECT_OS_ANDROID
++#include <dlfcn.h>
++#endif
+ #include "util/os_file.h"
+ #include "util/u_memory.h"
+ #include "util/u_screen.h"
+@@ -1212,6 +1215,7 @@ zink_init_screen_caps(struct zink_screen *screen)
+       break;
+    /* AMD requires 256 */
+    case VK_DRIVER_ID_AMD_PROPRIETARY:
++   case VK_DRIVER_ID_SAMSUNG_PROPRIETARY:
+    case VK_DRIVER_ID_MESA_RADV:
+    default:
+       caps->linear_image_pitch_alignment = 256;
+@@ -3023,7 +3027,8 @@ init_driver_workarounds(struct zink_screen *screen)
+       /* CWE usage needs EDS1 */
+       screen->info.have_EXT_color_write_enable = false;
+    }
+-   if (zink_driverid(screen) == VK_DRIVER_ID_AMD_PROPRIETARY)
++   if (zink_driverid(screen) == VK_DRIVER_ID_AMD_PROPRIETARY ||
++       zink_driverid(screen) == VK_DRIVER_ID_SAMSUNG_PROPRIETARY)
+       /* this completely breaks xfb somehow */
+       screen->info.have_EXT_extended_dynamic_state2 = false;
+    /* EDS3 is only used with EDS2 */
+@@ -3227,6 +3232,7 @@ init_driver_workarounds(struct zink_screen *screen)
+    case VK_DRIVER_ID_MESA_RADV:
+    case VK_DRIVER_ID_AMD_OPEN_SOURCE:
+    case VK_DRIVER_ID_AMD_PROPRIETARY:
++   case VK_DRIVER_ID_SAMSUNG_PROPRIETARY:
+       /* this has bad perf on AMD */
+       screen->info.have_KHR_push_descriptor = false;
+       /* Interpolation is not consistent between two triangles of a rectangle. */
+@@ -3513,7 +3519,16 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+ 
+    u_trace_state_init();
+ 
+-   screen->loader_lib = util_dl_open(VK_LIBNAME);
++#ifdef DETECT_OS_ANDROID
++   /* Prefer custom Vulkan handle preloaded by mojoexec (libmjlvlk.so), fall back to system libvulkan.so */
++   screen->loader_lib = dlopen("libmjlvlk.so", RTLD_NOLOAD | RTLD_NOW);
++   if (screen->loader_lib) {
++      fprintf(stderr, "ZINK: acquired mojoexec vulkan handle %p\n", screen->loader_lib);
++   }
++#endif
++   if (!screen->loader_lib) {
++      screen->loader_lib = util_dl_open(VK_LIBNAME);
++   }
+    if (!screen->loader_lib) {
+       if (!screen->driver_name_is_inferred)
+          mesa_loge("ZINK: failed to load "VK_LIBNAME);

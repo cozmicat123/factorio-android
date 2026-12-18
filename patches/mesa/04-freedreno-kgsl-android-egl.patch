@@ -1,0 +1,267 @@
+diff --git a/meson.build b/meson.build
+index f676f57..b733553 100644
+--- a/meson.build
++++ b/meson.build
+@@ -368,6 +368,10 @@ if with_virtio_vk
+   )
+ endif
+ 
++if freedreno_kmds.contains('kgsl')
++  pre_args += '-DHAVE_FREEDRENO_KGSL'
++endif
++
+ with_dri = false
+ if with_gallium and (system_has_kms_drm or (with_gallium_zink and (freedreno_kmds.contains('kgsl') or host_machine.system() == 'darwin')))
+   _glx = get_option('glx')
+diff --git a/src/egl/drivers/dri2/platform_android.c b/src/egl/drivers/dri2/platform_android.c
+index b694468..d2a15e6 100644
+--- a/src/egl/drivers/dri2/platform_android.c
++++ b/src/egl/drivers/dri2/platform_android.c
+@@ -52,6 +52,7 @@
+ #include "loader.h"
+ #include "loader_dri_helper.h"
+ #include "platform_android.h"
++#include "platform_android_airgap.h"
+ #include "dri_util.h"
+ 
+ static struct dri_image *
+@@ -348,6 +349,11 @@ droid_create_surface(_EGLDisplay *disp, EGLint type, _EGLConfig *conf,
+          _eglError(EGL_BAD_NATIVE_WINDOW, "droid_create_surface");
+          goto cleanup_surface;
+       }
++
++      if (!dri2_dpy->kopper && droid_window_connect(window)) {
++         _eglError(EGL_BAD_NATIVE_WINDOW, "droid_create_surface");
++         goto cleanup_surface;
++      }
+    }
+ 
+    config = dri2_get_dri_config(dri2_conf, type, dri2_surf->base.GLColorspace);
+@@ -397,12 +403,16 @@ droid_create_pbuffer_surface(_EGLDisplay *disp, _EGLConfig *conf,
+ static EGLBoolean
+ droid_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+ {
++   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+    struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surf);
+ 
+    if (dri2_surf->base.Type == EGL_WINDOW_BIT) {
+       if (dri2_surf->buffer)
+          droid_window_cancel_buffer(dri2_surf);
+ 
++      if (!dri2_dpy->kopper && dri2_surf->window)
++         droid_window_disconnect(dri2_surf->window);
++
+       ANativeWindow_release(dri2_surf->window);
+    }
+ 
+@@ -1222,8 +1232,40 @@ droid_probe_device(_EGLDisplay *disp, bool swrast)
+    return EGL_TRUE;
+ }
+ 
++#ifdef HAVE_FREEDRENO_KGSL
+ static EGLBoolean
+-droid_open_device(_EGLDisplay *disp, bool swrast)
++droid_open_device_kgsl(_EGLDisplay *disp, bool swrast)
++{
++   (void)swrast;
++   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
++   static const char path[] = "/dev/kgsl-3d0";
++   static const char driver_name[] = "kgsl";
++
++   dri2_dpy->fd_render_gpu = loader_open_device(path);
++   if (dri2_dpy->fd_render_gpu < 0) {
++      _eglLog(_EGL_WARNING, "Failed to open kgsl");
++      return EGL_FALSE;
++   }
++
++   dri2_dpy->driver_name = strdup(driver_name);
++   dri2_dpy->loader_funcs = &droid_image_loader_funcs;
++
++   if (!dri2_create_screen(disp)) {
++      _eglLog(_EGL_WARNING, "DRI2: Failed to create kgsl screen");
++      droid_unload_driver(disp);
++      goto error;
++   }
++
++   return EGL_TRUE;
++error:
++   close(dri2_dpy->fd_render_gpu);
++   dri2_dpy->fd_render_gpu = -1;
++   return EGL_FALSE;
++}
++#endif
++
++static EGLBoolean
++droid_open_device_drm(_EGLDisplay *disp, bool swrast)
+ {
+ #define MAX_DRM_DEVICES 64
+    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+@@ -1299,6 +1341,20 @@ droid_open_device(_EGLDisplay *disp, bool swrast)
+    return EGL_TRUE;
+ }
+ 
++static EGLBoolean
++droid_open_device(_EGLDisplay *disp, bool swrast)
++{
++#ifdef HAVE_LIBDRM
++   if (droid_open_device_drm(disp, swrast))
++      return EGL_TRUE;
++#endif
++#ifdef HAVE_FREEDRENO_KGSL
++   if (droid_open_device_kgsl(disp, swrast))
++      return EGL_TRUE;
++#endif
++   return EGL_FALSE;
++}
++
+ EGLBoolean
+ dri2_initialize_android(_EGLDisplay *disp)
+ {
+@@ -1355,7 +1411,8 @@ dri2_initialize_android(_EGLDisplay *disp)
+ 
+    dri2_dpy->fd_display_gpu = dri2_dpy->fd_render_gpu;
+ 
+-   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, false)) {
++   if (!dri2_dpy->pure_swrast && strcmp(dri2_dpy->driver_name, "kgsl") != 0 &&
++       !dri2_setup_device(disp, false)) {
+       err = "DRI2: failed to setup EGLDevice";
+       goto cleanup;
+    }
+diff --git a/src/egl/drivers/dri2/platform_android_airgap.c b/src/egl/drivers/dri2/platform_android_airgap.c
+new file mode 100644
+index 0000000..884a797
+--- /dev/null
++++ b/src/egl/drivers/dri2/platform_android_airgap.c
+@@ -0,0 +1,12 @@
++#include "platform_android_airgap.h"
++#include <system/window.h>
++
++int droid_window_connect(void *window)
++{
++   return native_window_api_connect((struct ANativeWindow *)window, NATIVE_WINDOW_API_EGL);
++}
++
++int droid_window_disconnect(void *window)
++{
++   return native_window_api_disconnect((struct ANativeWindow *)window, NATIVE_WINDOW_API_EGL);
++}
+diff --git a/src/egl/drivers/dri2/platform_android_airgap.h b/src/egl/drivers/dri2/platform_android_airgap.h
+new file mode 100644
+index 0000000..c464da3
+--- /dev/null
++++ b/src/egl/drivers/dri2/platform_android_airgap.h
+@@ -0,0 +1,7 @@
++#ifndef EGL_ANDROID_AIRGAP_INCLUDED
++#define EGL_ANDROID_AIRGAP_INCLUDED
++
++int droid_window_connect(void *window);
++int droid_window_disconnect(void *window);
++
++#endif
+diff --git a/src/egl/meson.build b/src/egl/meson.build
+index b055360..d2bfba9 100644
+--- a/src/egl/meson.build
++++ b/src/egl/meson.build
+@@ -122,6 +122,7 @@ if with_dri
+   if with_platform_android
+     deps_for_egl += [dep_android, idep_u_gralloc]
+     files_egl += files('drivers/dri2/platform_android.c')
++    files_egl += files('drivers/dri2/platform_android_airgap.c')
+   endif
+ elif with_platform_haiku
+   c_args_for_egl += [
+@@ -204,8 +205,6 @@ libegl = shared_library(
+   link_depends : [link_deps_for_egl],
+   dependencies : [deps_for_egl, dep_dl, dep_libdrm, dep_clock, dep_thread, idep_mesautil],
+   install : true,
+-  version : egl_lib_version,
+-  soversion : egl_lib_soversion,
+   name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
+   vs_module_defs : egl_def
+ )
+diff --git a/src/freedreno/common/fd6_pack.h b/src/freedreno/common/fd6_pack.h
+index 1e478c6..b064bc2 100644
+--- a/src/freedreno/common/fd6_pack.h
++++ b/src/freedreno/common/fd6_pack.h
+@@ -40,7 +40,7 @@ struct fd_reg_pair {
+ #endif
+ 
+ #if !FD_BO_NO_HARDPIN
+-#  error 'Hardpin unsupported'
++/* KGSL KMD uses hardpin via GPU-assigned IOVAs without DRM hardpin flag. */
+ #endif
+ 
+ static inline uint64_t
+diff --git a/src/freedreno/meson.build b/src/freedreno/meson.build
+index e8f01b8..42a85e8 100644
+--- a/src/freedreno/meson.build
++++ b/src/freedreno/meson.build
+@@ -8,7 +8,7 @@ rnn_src_path = dir_source_root + '/src/freedreno/registers'
+ rnn_install_path = get_option('datadir') + '/freedreno/registers'
+ rnn_path = rnn_src_path + ':' + get_option('prefix') + '/' + rnn_install_path
+ 
+-dep_libarchive = dependency('libarchive', allow_fallback: true, required: false, disabler : true)
++# dep_libarchive disabled for Android NDK cross-builds
+ dep_libxml2 = dependency('libxml-2.0', allow_fallback: true, required: false)
+ prog_gzip = find_program('gzip', required: false)
+ 
+diff --git a/src/gallium/drivers/freedreno/freedreno_screen.c b/src/gallium/drivers/freedreno/freedreno_screen.c
+index 0b84cfa..42afe06 100644
+--- a/src/gallium/drivers/freedreno/freedreno_screen.c
++++ b/src/gallium/drivers/freedreno/freedreno_screen.c
+@@ -667,8 +667,7 @@ fd_init_screen_caps(struct fd_screen *screen)
+       is_a3xx(screen) || is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen);
+    caps->query_timestamp =
+    caps->query_time_elapsed =
+-      /* only a4xx, requires new enough kernel so we know max_freq: */
+-      (screen->max_freq > 0) && (is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen));
++      (is_a4xx(screen) || is_a5xx(screen) || is_a6xx(screen));
+    caps->timer_resolution = fd_ticks_to_ns(1);
+    caps->query_buffer_object =
+    caps->query_so_overflow =
+diff --git a/src/gallium/frontends/dri/dri2.c b/src/gallium/frontends/dri/dri2.c
+index b8b732c..6dc5ecd 100644
+--- a/src/gallium/frontends/dri/dri2.c
++++ b/src/gallium/frontends/dri/dri2.c
+@@ -1318,11 +1318,7 @@ dri2_from_dma_bufs(struct dri_screen *screen,
+    struct dri_image *img;
+    const struct dri2_format_mapping *map = dri2_get_mapping_by_fourcc(fourcc);
+ 
+-   if (!screen->dmabuf_import) {
+-      if (error)
+-         *error = __DRI_IMAGE_ERROR_BAD_PARAMETER;
+-      return NULL;
+-   }
++   /* KGSL EGL surfaces import Android gralloc dmabufs without DRM dmabuf_import cap. */
+ 
+    unsigned err = __DRI_IMAGE_ERROR_SUCCESS;
+    /* Allow a NULL error arg since many callers don't care. */
+diff --git a/src/loader/loader.c b/src/loader/loader.c
+index 50426eb..7f19fd9 100644
+--- a/src/loader/loader.c
++++ b/src/loader/loader.c
+@@ -305,7 +305,7 @@ bool
+ loader_is_device_render_capable(int fd)
+ {
+    drmDevicePtr dev_ptr;
+-   bool ret;
++   bool ret = true;
+ 
+    if (drmGetDevice2(fd, 0, &dev_ptr) != 0)
+       return false;
+diff --git a/src/util/u_gralloc/u_gralloc_fallback.c b/src/util/u_gralloc/u_gralloc_fallback.c
+index 44fb32d..97fac1a 100644
+--- a/src/util/u_gralloc/u_gralloc_fallback.c
++++ b/src/util/u_gralloc/u_gralloc_fallback.c
+@@ -148,9 +148,8 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
+    out->strides[0] = stride;
+ 
+ #ifdef HAS_FREEDRENO
+-   uint32_t gmsm = ('g' << 24) | ('m' << 16) | ('s' << 8) | 'm';
+-   if (hnd->handle->numInts >= 2 && hnd->handle->data[hnd->handle->numFds] == gmsm) {
+-      /* This UBWC flag was introduced in a5xx. */
++   /* Qualcomm vendor gralloc handles do not set the gmsm magic used by minigbm. */
++   if (hnd->handle->numInts >= 2) {
+       bool ubwc = hnd->handle->data[hnd->handle->numFds + 1] & 0x08000000;
+       out->modifier = ubwc ? DRM_FORMAT_MOD_QCOM_COMPRESSED : DRM_FORMAT_MOD_LINEAR;
+    }
