@@ -161,11 +161,13 @@ jobs:
               exit 1
             fi
 
-            # Verify PT_TLS alignment >= 64 (0x40) if present
-            tls_align=$(awk '$1=="TLS" {print $NF}' <<< "${phdrs}")
-            if [ -n "${tls_align}" ]; then
-              echo "  PT_TLS align: ${tls_align}"
-              python3 -c "import sys; a=int(sys.argv[1], 0); assert a >= 64, f'PT_TLS align {a} < 64'" "${tls_align}"
+            # Verify PT_TLS alignment >= 64 (0x40) on executables (Bionic ARM64 static TLS rule)
+            if [[ "${f}" != *.so ]]; then
+              tls_align=$(awk '$1=="TLS" {print $NF}' <<< "${phdrs}")
+              if [ -n "${tls_align}" ]; then
+                echo "  PT_TLS align: ${tls_align}"
+                python3 -c "import sys; a=int(sys.argv[1], 0); assert a >= 64, f'PT_TLS align {a} < 64'" "${tls_align}"
+              fi
             fi
 
             # Verify 16 KB (2**14 = 16384) PT_LOAD alignment on shared libraries
