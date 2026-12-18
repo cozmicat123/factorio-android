@@ -1,0 +1,117 @@
+name: Native Android ARM64 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-hygiene:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Validate shell scripts and workflow YAML
+        run: |
+          set -euo pipefail
+          for f in *.sh; do
+            echo "Checking syntax: ${f}"
+            bash -n "${f}"
+          done
+          python3 -c 'import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob(".github/workflows/*.yml")]; print("YAML OK")'
+
+      - name: Check repo hygiene (no secrets or stray binaries)
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -E '\.(so|apk|zip|tar\.xz|tar\.gz|7z|bin|img)$'; then
+            echo "ERROR: Binary/archive artifact tracked in git"
+            exit 1
+          fi
+          if git grep -nE 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{30,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' -- ':!.github/workflows/native-ci.yml'; then
+            echo "ERROR: Potential secret detected in tracked files"
+            exit 1
+          fi
+
+  build-native-arm64:
+    runs-on: ubuntu-24.04
+    needs: lint-and-hygiene
+    steps:
+      - name: Checkout with submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Verify Android NDK
+        run: |
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+          test -f "${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
+          ls -la "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+
+      - name: Configure CMake (Android arm64-v8a, API 29, MojoSDL + mojoexec)
+        run: |
+          cmake -S . -B build-android-arm64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFACTORIO_BUILD_MOJOSDL=ON \
+            -DFACTORIO_BUILD_CLI=ON
+
+      - name: Build native targets
+        run: |
+          cmake --build build-android-arm64 -j"$(nproc)"
+
+      - name: Audit built ELF artifacts (ABI, 16KB page align, TLS align, symbols)
+        run: |
+          set -euo pipefail
+          BIN_DIR="build-android-arm64/bin"
+          ls -lh "${BIN_DIR}"
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          OBJDUMP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+          NM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+
+          for f in factorio-cli libbionicextras.so libSDL3_bridge.so libSDL3.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
+            path="${BIN_DIR}/${f}"
+            test -f "${path}"
+            echo "=== ${f} ==="
+            "${READELF}" -h "${path}" | grep -q 'Machine:.*AArch64'
+            "${READELF}" -d "${path}" | grep NEEDED || true
+            if "${READELF}" -d "${path}" | grep -q 'libc++_shared.so'; then
+              echo "ERROR: ${f} unexpectedly links libc++_shared.so under c++_static"
+              exit 1
+            fi
+            # Verify 16 KB (2**14 = 16384) PT_LOAD alignment on shared libraries
+            if [[ "${f}" == *.so ]]; then
+              "${OBJDUMP}" -p "${path}" | grep 'LOAD' | while read -r line; do
+                echo "  ${line}"
+                echo "${line}" | grep -qE 'align 2\*\*(1[4-9]|[2-9][0-9])' || {
+                  echo "ERROR: ${f} PT_LOAD not 16KB-aligned: ${line}"
+                  exit 1
+                }
+              done
+            fi
+          done
+
+          # Verify SDL3_DYNAMIC_API bridge symbol
+          "${NM}" -D "${BIN_DIR}/libSDL3_bridge.so" | grep -q ' T SDL_DYNAPI_entry$'
+          echo "SDL_DYNAPI_entry export verified."
+
+          # Verify ARM64 Bionic PT_TLS alignment >= 64 (0x40)
+          tls_align=$("${READELF}" -lW "${BIN_DIR}/factorio-cli" | awk '$1=="TLS" {print $NF}')
+          echo "factorio-cli PT_TLS align: ${tls_align}"
+          python3 -c "import sys; a=int(sys.argv[1], 0); assert a >= 64, f'PT_TLS align {a} < 64'" "${tls_align}"

@@ -1,0 +1,16 @@
+[submodule "third_party/BionicExtras"]
+	path = third_party/BionicExtras
+	url = https://github.com/Yarpopcat08/BionicExtras.git
+	branch = master
+[submodule "third_party/mimalloc"]
+	path = third_party/mimalloc
+	url = https://github.com/microsoft/mimalloc.git
+	branch = main3
+[submodule "third_party/mojoexec"]
+	path = third_party/mojoexec
+	url = https://github.com/MojoLauncher/mojoexec.git
+	branch = master
+[submodule "third_party/MojoSDL"]
+	path = third_party/MojoSDL
+	url = https://github.com/MojoLauncher/MojoSDL.git
+	branch = main
