@@ -4,7 +4,7 @@
 # upstream commits on disk/network before editing or patching code.
 # Excluded from pack-factorio-android.txt; read on demand only. Updated at phase boundaries.
 
-Last Updated: 2026-12-19 (Phase 2 Steps 2A–2B Complete & Audited — Graphics Backends CI)
+Last Updated: 2026-12-19 (Phase 2 Complete — 4-GPU Live Verification & CI Green)
 
 ## 1. Maintainer & Target Baseline (Verified 2026-12-18)
 - Device: OnePlus 12 (`CPH2573`), Android 17 (`SDK 37`), kernel `6.1.177`, unrooted (`u:r:untrusted_app_27`), `/dev/kgsl-3d0` `crw-rw-rw-`, `/system/bin/linker64` present.
@@ -167,3 +167,30 @@ Last Updated: 2026-12-19 (Phase 2 Steps 2A–2B Complete & Audited — Graphics 
   - **Family Lava Blaze 2 5G (MediaTek Dimensity 6020, Mali-G57 MC2, Valhall JM `v9`, 4–6 GB RAM, occasional Termux access)** — borrow only when strictly needed for stock Mali `v9` `zink-probe`, JimVulkan PanVK `v9`, Patched LTW, and low-RAM ASTC 4x4 / Low-sprite stress checks.
   - **Factorio-player friend (SoC TBD, light Termux + Phase 3+ APK tester)** — may run a few CLI commands and test real Factorio gameplay in the app phase.
   - **Friend's Dimensity 8450 device (Mali-G720 MC7, Arm 5th-gen GPU, Vulkan 1.3)** — not a Termux tester; only ask for APK testing in Phase 3+ if specifically needed.
+
+## 10. Phase 2 Step 2E: 4-GPU Live Benchmark Matrix & Proven Fixes (Verified 2026-12-19)
+- **Commits & Green CI:** `a0c70a9` (`native-android-arm64` CI artifact upload), `36d594a` (`fa_mojoexec_preload_vulkan_if_requested()` before `zink-probe` + `fa_exit_clean()` `_exit()` for custom Vulkan blobs), `906212a` (`vulkan.adr*`/`vulkan.ad[0-9]*` soname & `meta.vendor` detection + 4-GPU regression tests) -> Native CI `50527419979` green.
+- **Proven Hardware Bugs Fixed in Step 2E:**
+  - `drivercheck.c` ran `run_zink_preflight()` before `fa_egl_open()` preloaded `mojoexec`, causing `zink-probe` to probe stock Vulkan instead of custom drivers -> split Vulkan preload out of `fa_egl_open()`.
+  - QCOM `v886.6` (`vulkan.adr886.so`) completed rendering cleanly then `SIGSEGV`'d inside `vkbhidlbase.so+0x7b8d4` (`BufferedTextOutput::~BufferedTextOutput`, `FINI_ARRAY`) during `exit()` -> `fa_exit_clean()` uses `fflush(NULL); _exit(rc);` when a custom Vulkan blob is loaded (same pattern as Factorio runtime).
+  - `gpu_gating.c` missed abbreviated Adreno sonames (`vulkan.adr886.so`, `vulkan.ad891.so`) -> added `is_abbreviated_adreno_soname()` + `meta.vendor` fallback.
+- **Live 4-Device Offscreen Verification (`fa-drivercheck` / `fa-speedtest`, provisional baseline only — lock final defaults on live Factorio in Phase 3/5):**
+  - **OnePlus 12 (`CPH2573`, Adreno 750, Android 17 / SDK 37):**
+    - Stock QCOM `0762.43`: gated off cleanly (`exit=2`, missing `VK_KHR_maintenance5`).
+    - `Freedreno KGSL` (`MESA_LOADER_DRIVER_OVERRIDE=kgsl`, `FD750`, `15204 MB`): `drivercheck` + `textures` (`copies=1`) + `gl_layer` (HALF & ASTC `uploads`) PASS; `speedtest` `1920x1080` `9520f/4463ms`, `1280x720` `11524f/2330ms` (`DXT5`).
+    - `Patched LTW Native GLES 3.2`: `drivercheck` + `textures` (`S3TC/RGTC/BPTC yes`) + `gl_layer` (HALF & ASTC) PASS; `speedtest` `1920x1080` `4422f/1567ms`, `1280x720` `8898f/1532ms` (`DXT5`).
+    - `Patched LTW + System ANGLE` (`/system/lib64/libEGL_angle.so`, QCOM `512.762.43`): `drivercheck` PASS, drops `S3TC` (uncompressed); `speedtest` `1920x1080` `7710f/3080ms`, `1280x720` `8659f/1874ms`.
+    - `Zink + Turnip v27.0.0-20261216-Banners-AIO`: `zink-probe` (`Vulkan 1.4`) + `drivercheck` (`11403 MB`) + `textures` (`draws=1 comesBack=1 copies=1 takes=64/64`) + `gl_layer HALF` PASS; `speedtest` `1920x1080` `3157f/1604ms`, `1280x720` `5182f/1564ms` (`DXT5`).
+    - `Zink + QCOM v886.6` (`vulkan.adr886.so`): `zink-probe` (`Vulkan 1.3`) + `drivercheck` (`19300 MB`) + `textures` (`draws=1 comesBack=1 copies=1`) PASS; `speedtest` `1920x1080` `2857f/1549ms`, `1280x720` `5127f/1534ms` (`DXT5`, `exit=0`).
+  - **Lava Blaze 2 5G (`LAVA LXX507`, Dimensity 6020 `mt6833`, Mali-G57 MC2 `Valhall JM v9`, Android 14 / SDK 34):**
+    - Stock Vulkan 1.1: gated off (`VK_KHR_maintenance5`, `dynamic_rendering`, `nullDescriptor`; `BC no`).
+    - `Patched LTW Native GLES 3.2`: uncompressed `1920x1080` `2557f/5786ms`, `1280x720` `4894f/3987ms`; `gl_layer` ASTC 4x4 `uploads` PASS (`4096x4096` kept as ASTC 4x4, `4096 pieces read right`).
+    - `Zink + PanVK v1.7.0 r11` (`libvulkan_panfrost.so`, `Mesa 27.0.0-devel`): `zink-probe` (`Vulkan 1.4`) + `drivercheck` (`4254 MB`) + `textures` (`BC yes`, `draws=1 comesBack=1 copies=1 takes=64/64`) + `speedtest 1280x720` (`DXT5`, `148f/1689ms`) PASS, zero panic.
+  - **POCO X6 Pro (`2311DRK48G`, Dimensity 8300-Ultra `mt6897`, Mali-G615 MC6 `Valhall CSF v10`, Android 16 / SDK 36):**
+    - Stock Vulkan 1.3: gated off (`VK_KHR_maintenance5`, `nullDescriptor`; `BC no`).
+    - `Patched LTW Native GLES 3.2`: uncompressed `1920x1080` `3907f/2155ms`, `1280x720` `5834f/3019ms`; `gl_layer` ASTC 4x4 `uploads` PASS; System ANGLE (`Vulkan 1.3.247`) works without S3TC/RGTC.
+    - `Zink + PanVK v1.7.0 r11`: `zink-probe` (`Vulkan 1.4`) + `drivercheck` (`8492 MB`) + `textures` (`BC yes`, `draws=1 comesBack=1 copies=1 takes=128/64`) + `speedtest 1280x720` (`DXT5`, `737f/2463ms`) PASS, zero panic.
+  - **Samsung Galaxy S22 Ultra (`SM-S908B`, Exynos 2200 `s5e9925`, Samsung Xclipse 920, Android 16 / SDK 36):**
+    - Stock Vulkan 1.3: gated off (`VK_KHR_maintenance5`; `BC some`).
+    - `Patched LTW`: stock GLES is already `ANGLE ((Samsung Xclipse 920) on Vulkan 1.3.279)` (hide redundant ANGLE toggle); uncompressed `1920x1080` `6735f/6149ms`, `1280x720` `6488f/7016ms`; `gl_layer` ASTC 4x4 `uploads` PASS.
+    - `Zink + RADV Xclipse v1.9.5` (`vulkan.radeon.so`, `Mesa 27.0.0-devel-1fb017b`): `zink-probe` (`Vulkan 1.4`, `RADV VANGOGHLITE`) + `drivercheck` (`8256 MB`) + `textures` (`BC yes`, `draws=1 comesBack=1 copies=1 takes=64/64`) + `gl_layer HALF` + `speedtest` (`DXT5`, `1920x1080` `1182f/1556ms`, `1280x720` `2591f/1529ms`) PASS.
