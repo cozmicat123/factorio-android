@@ -263,3 +263,10 @@ jobs:
             exit 1
           fi
           echo "All ELF ABI & security audits passed."
+
+      - name: Upload native ARM64 artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-android-arm64
+          path: build-android-arm64/bin/
+          if-no-files-found: error
