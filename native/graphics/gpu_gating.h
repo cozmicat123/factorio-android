@@ -61,6 +61,7 @@ typedef struct fa_driver_meta {
     char library_name[128];
     int schema_version;
     int min_api;
+    char vendor[64];
 } fa_driver_meta_t;
 
 typedef struct fa_graphics_config {

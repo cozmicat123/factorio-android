@@ -97,6 +97,23 @@ static void test_gpu_classification(void) {
     assert(fa_gpu_classify_vendor("Adreno (TM) 750") == FA_GPU_ADRENO);
     assert(fa_gpu_classify_vendor("Mali-G615 MC6") == FA_GPU_MALI);
     assert(fa_gpu_classify_vendor("Immortalis-G720 MC12") == FA_GPU_MALI);
+
+    /* Real hardware renderer strings observed across Step 2E devices */
+    fa_gpu_unwrap_angle_name("ANGLE ((Samsung Xclipse 920) on Vulkan 1.3.279)", name, sizeof(name));
+    assert(strcmp(name, "Samsung Xclipse 920") == 0);
+    assert(fa_gpu_classify_vendor("ANGLE ((Samsung Xclipse 920) on Vulkan 1.3.279)") == FA_GPU_XCLIPSE);
+    fa_gpu_unwrap_angle_name(
+        "ANGLE (ARM, Vulkan 1.3.247 (Mali-G615 MC6 (0xB8A31030)), Mali-G615 MC6-44.1.0)",
+        name, sizeof(name));
+    assert(strcmp(name, "Mali-G615 MC6") == 0);
+    assert(fa_gpu_classify_vendor(name) == FA_GPU_MALI);
+    fa_gpu_unwrap_angle_name(
+        "ANGLE (Qualcomm, Vulkan 1.3.128 (Adreno (TM) 750 (0x43051401)), Qualcomm Technologies Inc. Adreno Vulkan Driver-512.762.43)",
+        name, sizeof(name));
+    assert(strcmp(name, "Adreno (TM) 750") == 0);
+    assert(fa_gpu_classify_vendor(name) == FA_GPU_ADRENO);
+    assert(fa_gpu_classify_vendor("AMD Radeon Graphics (RADV VANGOGHLITE)") == FA_GPU_XCLIPSE);
+    assert(fa_gpu_classify_vendor("PanVK-G57 MC2") == FA_GPU_MALI);
     printf("PASS: test_gpu_classification\n");
 }
 
@@ -132,10 +149,34 @@ static void test_backend_and_driver_gating(void) {
     fa_driver_meta_t panvk = { .name = "PanVK r8", .library_name = "libvulkan_panfrost.so", .schema_version = 1, .min_api = 29 };
     fa_gpu_vendor_t dv = FA_GPU_UNKNOWN;
 
+    fa_device_caps_t xclipse = {
+        .vendor = FA_GPU_XCLIPSE, .sdk_int = 36,
+        .has_vulkan_11 = true, .has_gles_30 = true,
+        .has_kgsl_node = false, .has_angle = true,
+    };
+    fa_driver_meta_t qcom886 = {
+        .name = "886.6", .library_name = "vulkan.adr886.so",
+        .schema_version = 1, .min_api = 33, .vendor = "Qualcomm",
+    };
+    fa_driver_meta_t radv = {
+        .name = "RADV Xclipse (Mesa 27.0.0-devel-1fb017b)", .library_name = "vulkan.radeon.so",
+        .schema_version = 1, .min_api = 34, .vendor = "Mesa",
+    };
+
+    assert(fa_driver_soname_vendor("vulkan.adr886.so") == FA_GPU_ADRENO);
+    assert(fa_driver_soname_vendor("vulkan.ad891.so") == FA_GPU_ADRENO);
+    assert(fa_driver_soname_vendor("vulkan.radeon.so") == FA_GPU_XCLIPSE);
     assert(fa_driver_validate_meta(&turnip, &adreno, &dv).status == FA_GATE_OK && dv == FA_GPU_ADRENO);
     assert(fa_driver_validate_meta(&turnip, &mali, &dv).status == FA_GATE_REJECT);
+    assert(fa_driver_validate_meta(&qcom886, &adreno, &dv).status == FA_GATE_OK && dv == FA_GPU_ADRENO);
+    assert(fa_driver_validate_meta(&qcom886, &mali, &dv).status == FA_GATE_REJECT);
+    assert(fa_driver_validate_meta(&qcom886, &xclipse, &dv).status == FA_GATE_REJECT);
     assert(fa_driver_validate_meta(&panvk, &mali, &dv).status == FA_GATE_OK && dv == FA_GPU_MALI);
     assert(fa_driver_validate_meta(&panvk, &adreno, &dv).status == FA_GATE_REJECT);
+    assert(fa_driver_validate_meta(&panvk, &xclipse, &dv).status == FA_GATE_REJECT);
+    assert(fa_driver_validate_meta(&radv, &xclipse, &dv).status == FA_GATE_OK && dv == FA_GPU_XCLIPSE);
+    assert(fa_driver_validate_meta(&radv, &adreno, &dv).status == FA_GATE_REJECT);
+    assert(fa_driver_validate_meta(&radv, &mali, &dv).status == FA_GATE_REJECT);
 
     /* ELF validation: accept Android Bionic ARM64, reject glibc Linux & x86_64 */
     uint8_t elf[512];

@@ -271,10 +271,31 @@ bool fa_path_is_safe_archive_entry(const char *entry_name) {
     return true;
 }
 
+static bool is_abbreviated_adreno_soname(const char *soname) {
+    if (contains_ci(soname, "vulkan.adr")) return true;
+    size_t len = strlen(soname);
+    for (size_t i = 0; i + 10 <= len; i++) {
+        if (tolower((unsigned char)soname[i]) == 'v' &&
+            tolower((unsigned char)soname[i + 1]) == 'u' &&
+            tolower((unsigned char)soname[i + 2]) == 'l' &&
+            tolower((unsigned char)soname[i + 3]) == 'k' &&
+            tolower((unsigned char)soname[i + 4]) == 'a' &&
+            tolower((unsigned char)soname[i + 5]) == 'n' &&
+            soname[i + 6] == '.' &&
+            tolower((unsigned char)soname[i + 7]) == 'a' &&
+            tolower((unsigned char)soname[i + 8]) == 'd' &&
+            isdigit((unsigned char)soname[i + 9])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 fa_gpu_vendor_t fa_driver_soname_vendor(const char *soname) {
     if (!soname || !soname[0]) return FA_GPU_UNKNOWN;
     if (contains_ci(soname, "freedreno") || contains_ci(soname, "turnip") ||
-        contains_ci(soname, "adreno") || contains_ci(soname, "qcom")) {
+        contains_ci(soname, "adreno") || contains_ci(soname, "qcom") ||
+        is_abbreviated_adreno_soname(soname)) {
         return FA_GPU_ADRENO;
     }
     if (contains_ci(soname, "panfrost") || contains_ci(soname, "panvk") ||
@@ -331,6 +352,9 @@ fa_gate_result_t fa_driver_validate_meta(const fa_driver_meta_t *meta,
     fa_gpu_vendor_t drv_vendor = fa_driver_soname_vendor(meta->library_name);
     if (drv_vendor == FA_GPU_UNKNOWN && meta->name[0]) {
         drv_vendor = fa_gpu_classify_vendor(meta->name);
+    }
+    if (drv_vendor == FA_GPU_UNKNOWN && meta->vendor[0]) {
+        drv_vendor = fa_gpu_classify_vendor(meta->vendor);
     }
     if (out_driver_vendor) *out_driver_vendor = drv_vendor;
 
