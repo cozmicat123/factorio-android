@@ -6,6 +6,9 @@
  *   - JulioFerrero/pocket-foundry (Gpu.kt, DriverImport.kt, DriverCheck.kt, SpeedTest.kt)
  *   - MojoLauncher (DriverManager.java, GLESProvider.java, MesaRenderSpec.java)
  */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "gpu_gating.h"
 
 #include <ctype.h>
