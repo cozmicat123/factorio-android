@@ -903,6 +903,7 @@ static int probe_zink_vk_caps(fa_zink_vk_caps_t *out) {
 }
 
 static int run_zink_preflight(int explicit_probe) {
+    fa_mojoexec_preload_vulkan_if_requested();
     fa_zink_vk_caps_t caps;
     if (!probe_zink_vk_caps(&caps)) {
         say("zink gated off: no Vulkan physical device available");
@@ -929,42 +930,42 @@ static int run_zink_preflight(int explicit_probe) {
 int main(int argc, char **argv) {
     on_crash("drivercheck");
     if (argc > 1 && !strcmp(argv[1], "zink-probe")) {
-        return run_zink_preflight(1);
+        return fa_exit_clean(run_zink_preflight(1));
     }
     const char *drv = getenv("MESA_LOADER_DRIVER_OVERRIDE");
     const char *gles = getenv("FA_GLES_CONTEXT");
     if (drv && !strcmp(drv, "zink") && (!gles || !gles[0] || !strcmp(gles, "0"))) {
-        if (run_zink_preflight(0) != 0) return 2;
+        if (run_zink_preflight(0) != 0) return fa_exit_clean(2);
     }
     FaEglHost host;
-    if (!fa_egl_open(&host, WIDTH, HEIGHT)) return 2;
+    if (!fa_egl_open(&host, WIDTH, HEIGHT)) return fa_exit_clean(2);
     const GLubyte *renderer = glGetString(GL_RENDERER);
     say("%s", renderer ? (const char *)renderer : "(null)");
     if (!make_target()) {
         say("the offscreen picture couldn't be made");
         fa_egl_close(&host);
-        return 2;
+        return fa_exit_clean(2);
     }
     memory();
     if (argc > 1 && !strcmp(argv[1], "uploads")) {
         int result = uploads();
         fa_egl_close(&host);
-        return result;
+        return fa_exit_clean(result);
     }
     if (argc > 1 && !strcmp(argv[1], "textures")) {
         int result = textures();
         fa_egl_close(&host);
         formats();
-        return result;
+        return fa_exit_clean(result);
     }
     Drawn drawn;
     if (!draw_cells(&drawn)) {
         say("the shaders didn't compile");
         fa_egl_close(&host);
-        return 2;
+        return fa_exit_clean(2);
     }
     int right = check_cells(&drawn);
     say("%s", right ? "the picture is right" : "the picture is wrong");
     fa_egl_close(&host);
-    return right ? 0 : 1;
+    return fa_exit_clean(right ? 0 : 1);
 }

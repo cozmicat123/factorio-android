@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifdef FA_HAS_MOJOEXEC
 #include <jni.h>
@@ -179,6 +180,18 @@ typedef struct {
     PFNEGLGETERRORPROC get_error;
 } FaEglHost;
 
+static int fa_mojoexec_custom_vk_loaded;
+
+static int fa_exit_clean(int rc) {
+    /* Proprietary custom Vulkan blobs (e.g. QCOM vkbhidlbase.so) can SIGSEGV in
+     * static FINI_ARRAY destructors at process exit after isolated-namespace loads. */
+    if (fa_mojoexec_custom_vk_loaded) {
+        fflush(NULL);
+        _exit(rc);
+    }
+    return rc;
+}
+
 #ifdef FA_HAS_MOJOEXEC
 /* Minimal JNIEnv shim so CLI tools can invoke untouched third_party/mojoexec setters without a JVM */
 static const char *fa_fake_get_utf(JNIEnv *env, jstring s, jboolean *is_copy) {
@@ -199,20 +212,21 @@ typedef void (*fn_mojo_qgl_t)(JNIEnv *, jclass, jstring);
 typedef void (*fn_mojo_preload_t)(JNIEnv *, jclass);
 typedef jboolean (*fn_mojo_prep_egl_t)(JNIEnv *, jclass, jstring, jboolean, jboolean, jint);
 
-static void *fa_mojoexec_preload_if_requested(const char *egl_path, int gles_mode) {
+static void fa_mojoexec_preload_vulkan_if_requested(void) {
+    static int vk_attempted = 0;
+    if (vk_attempted) return;
     const char *vk_lib = getenv("FA_VULKAN_DRIVER_LIB");
+    if (!vk_lib || !vk_lib[0]) return;
+    vk_attempted = 1;
+
     const char *vk_dir = getenv("FA_VULKAN_DRIVER_DIR");
     const char *native_dir = getenv("FA_NATIVE_LIB_DIR");
     const char *qgl = getenv("FA_QGL_CONFIG");
-    const char *use_ns = getenv("FA_MOJOEXEC_BYPASS");
-    if ((!vk_lib || !vk_lib[0]) && (!use_ns || strcmp(use_ns, "1") != 0)) {
-        return NULL;
-    }
 
     void *h = dlopen("libmojoexec.so", RTLD_NOW | RTLD_LOCAL);
     if (!h) {
         say("mojoexec unavailable (%s), continuing without custom Vulkan preload", dlerror());
-        return NULL;
+        return;
     }
 
     struct JNINativeInterface jni_table;
@@ -226,7 +240,6 @@ static void *fa_mojoexec_preload_if_requested(const char *egl_path, int gles_mod
     fn_mojo_cfg_vk_t cfg_vk = (fn_mojo_cfg_vk_t)dlsym(h, "Java_git_artdeell_mojoexec_MojoExec_configureCustomVulkanDriver");
     fn_mojo_qgl_t set_qgl = (fn_mojo_qgl_t)dlsym(h, "Java_git_artdeell_mojoexec_MojoExec_setQglConfigPath");
     fn_mojo_preload_t preload = (fn_mojo_preload_t)dlsym(h, "Java_git_artdeell_mojoexec_MojoExec_preloadVulkan");
-    fn_mojo_prep_egl_t prep_egl = (fn_mojo_prep_egl_t)dlsym(h, "Java_git_artdeell_mojoexec_MojoExec_prepareEgl");
 
     if (set_dir && native_dir && native_dir[0]) {
         set_dir(env, NULL, (jstring)native_dir);
@@ -234,19 +247,50 @@ static void *fa_mojoexec_preload_if_requested(const char *egl_path, int gles_mod
     if (set_qgl && qgl && qgl[0]) {
         set_qgl(env, NULL, (jstring)qgl);
     }
-    if (vk_lib && vk_lib[0] && cfg_vk && preload) {
+    if (cfg_vk && preload) {
         cfg_vk(env, NULL, (jstring)vk_lib, (jstring)(vk_dir && vk_dir[0] ? vk_dir : NULL));
         preload(env, NULL);
+        fa_mojoexec_custom_vk_loaded = 1;
     }
-    if (use_ns && strcmp(use_ns, "1") == 0 && prep_egl && egl_path && egl_path[0]) {
-        if (prep_egl(env, NULL, (jstring)egl_path, JNI_TRUE, gles_mode ? JNI_TRUE : JNI_FALSE, 3)) {
-            return mojoexec_acq_egl_handle();
-        }
+}
+
+static void *fa_mojoexec_preload_if_requested(const char *egl_path, int gles_mode) {
+    fa_mojoexec_preload_vulkan_if_requested();
+    const char *use_ns = getenv("FA_MOJOEXEC_BYPASS");
+    if (!use_ns || strcmp(use_ns, "1") != 0 || !egl_path || !egl_path[0]) {
+        return NULL;
+    }
+
+    void *h = dlopen("libmojoexec.so", RTLD_NOW | RTLD_LOCAL);
+    if (!h) {
+        say("mojoexec unavailable (%s), continuing without namespace EGL preload", dlerror());
+        return NULL;
+    }
+
+    struct JNINativeInterface jni_table;
+    memset(&jni_table, 0, sizeof(jni_table));
+    jni_table.GetStringUTFChars = fa_fake_get_utf;
+    jni_table.ReleaseStringUTFChars = fa_fake_rel_utf;
+    JNIEnv env_val = &jni_table;
+    JNIEnv *env = &env_val;
+
+    const char *native_dir = getenv("FA_NATIVE_LIB_DIR");
+    fn_mojo_set_dir_t set_dir = (fn_mojo_set_dir_t)dlsym(h, "Java_git_artdeell_mojoexec_MojoExec_setNativeLibraryDir");
+    fn_mojo_prep_egl_t prep_egl = (fn_mojo_prep_egl_t)dlsym(h, "Java_git_artdeell_mojoexec_MojoExec_prepareEgl");
+    if (set_dir && native_dir && native_dir[0]) {
+        set_dir(env, NULL, (jstring)native_dir);
+    }
+    if (prep_egl && prep_egl(env, NULL, (jstring)egl_path, JNI_TRUE, gles_mode ? JNI_TRUE : JNI_FALSE, 3)) {
+        return mojoexec_acq_egl_handle();
     }
     return NULL;
 }
 #else
+static void fa_mojoexec_preload_vulkan_if_requested(void) {
+}
+
 static void *fa_mojoexec_preload_if_requested(const char *egl_path, int gles_mode) {
+    fa_mojoexec_preload_vulkan_if_requested();
     (void)egl_path;
     (void)gles_mode;
     return NULL;

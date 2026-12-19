@@ -252,7 +252,7 @@ int main(int argc, char **argv) {
     }
 
     FaEglHost host;
-    if (!fa_egl_open(&host, 16, 16)) return 2;
+    if (!fa_egl_open(&host, 16, 16)) return fa_exit_clean(2);
     if (host.swap_interval) host.swap_interval(host.display, 0);
     const GLubyte *renderer = glGetString(GL_RENDERER);
     say("%s", renderer ? (const char *)renderer : "(null)");
@@ -261,7 +261,7 @@ int main(int argc, char **argv) {
     if (!drawing) {
         say("the shaders didn't compile");
         fa_egl_close(&host);
-        return 2;
+        return fa_exit_clean(2);
     }
     glUseProgram(drawing);
     make_atlas();
@@ -273,7 +273,7 @@ int main(int argc, char **argv) {
         if (!bind_fbo_target(&fbo, &color_tex, widths[s], heights[s])) {
             say("no offscreen target at %dx%d", widths[s], heights[s]);
             fa_egl_close(&host);
-            return 2;
+            return fa_exit_clean(2);
         }
         glViewport(0, 0, widths[s], heights[s]);
         for (int i = 0; i < WARM_UP_FRAMES; i++, frame++) {
@@ -299,5 +299,5 @@ int main(int argc, char **argv) {
     if (fbo) glDeleteFramebuffers(1, &fbo);
     if (color_tex) glDeleteTextures(1, &color_tex);
     fa_egl_close(&host);
-    return 0;
+    return fa_exit_clean(0);
 }
