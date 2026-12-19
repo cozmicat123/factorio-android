@@ -142,3 +142,28 @@ Last Updated: 2026-12-19 (Phase 2 Steps 2A–2B Complete & Audited — Graphics 
   - **No `TextureView` / Alternate Surface Rendering:** Stay on `MojoSDL`'s native `SurfaceView`; confirmed on-device (Minecraft 26.4 Vulkan in MojoLauncher) that `TextureView` causes 90° pre-rotation flip and double-compositing.
   - **UI Style (Phase 3):** Flat, sharp, utilitarian Android Views like PocketFoundry or MojoLauncher (zero Material 3 bloat, zero neon/glowing colors, zero flashy animations; exact look chosen when Phase 3 starts).
   - **Settings & Gating:** Hybrid of PocketFoundry gameplay/memory options (Sprite Quality High/Medium/Low, ASTC 4x4 cache, Light Graphics, Light Loading, Fast Start, FPS cap, Keep Fast Cores Awake) + MojoLauncher native driver/resolution plumbing (Resolution Scale, unified AdrenoTools `.zip` importer, `qgl_config.txt`, ANGLE toggle, Big-Core Affinity). Mali is NOT blocked from Zink or ANGLE; gate only vendor-locked drivers + `.zip` soname validation + conflicting toggles.
+## 9. Phase 2 Step 2D: Mesa 26.3 Zink Baseline Gating & Hardware Matrix (Verified 2026-12-19)
+- **Root Cause Confirmed (Mesa `26.2.0+` Zink `gl21_baseline`):**
+  - Upstream Mesa `26.2.0` (`cac48876`, `41a3213d`, `8dd2f46b` / MR `!41729`) made `VK_KHR_maintenance5` unconditionally mandatory (`required=True` in `src/gallium/drivers/zink/zink_device_info.py`) alongside `VK_KHR_maintenance1`, `VK_KHR_create_renderpass2`, `VK_KHR_dynamic_rendering`, `VK_KHR_descriptor_update_template`, `timelineSemaphore` (native or via `VK_LAYER_KHRONOS_timeline_semaphore`), and `robustness2.nullDescriptor`.
+  - Release Mesa builds (`-Db_ndebug=true`) compile out `debug_printf("ZINK: VK_KHR_maintenance5 required!")`, causing `eglInitialize` to fail silently with `0x3001` on stock Vulkan 1.1–1.3 vendor blobs that lack `maintenance5`.
+  - **Empirical proof on OnePlus 12 (`CPH2573`, stock Qualcomm `0762.43`, Vulkan 1.3.128, `maintenance1`–`4` only):**
+    - Untouched Mesa `26.3.2` Zink failed `eglInitialize` (`0x3001`) cleanly after enumerating 135 extensions.
+    - MojoLauncher's private `Mesa 26.3.1` (which bypassed the check) still broke rendering on stock `0762.43` across all 3 tests: `fa-drivercheck` drew blank `64,64,64` squares after cell `(0,0)`, MC `1.12.2` rendered only a tiny corner panorama box, and MC `1.21.4` rendered only the solid red clear screen.
+    - Every `VK_KHR_maintenance5`-capable driver tested (**Qualcomm `v886.6`**, **Banner Turnip `v27.0.0`**, **Mojo built-in Turnip**) rendered MC `1.12.2` and `1.21.4` normally; **JimVulkan PanVK `v27.0.0-devel-r8`** and **RADV** also expose `VK_KHR_maintenance5` (upstream PanVK supports `maint5` on `v10+` since Mesa 25.2 and `v6-7` since Mesa 26.3.0).
+- **Architectural Decision (Zero-Compromise Clean Mesa + Split Zink Gate):**
+  - Keep Mesa `26.3.2` 100% upstream-clean on Zink (no `maint5` revert patches, no `libhybris` compat shim overhead on Turnip / PanVK / RADV / QCOM `v886.6+`).
+  - **App-Phase UI Gating Contract (Phases 3–4):**
+    - `FA_BACKEND_ZINK_SYSTEM` ("System Vulkan / Zink"): Run `fa_zink_check_vk_caps()` against the system Vulkan physical device at probe time. If rejected (e.g., stock Qualcomm `0762.43` lacking `VK_KHR_maintenance5`), hide/disable the System Zink toggle with the exact missing-extension reason and recommend **Freedreno KGSL** (Adreno), **LTW (Native / ANGLE)**, or **Zink (Custom Driver)**.
+    - `FA_BACKEND_ZINK_CUSTOM` ("Custom Vulkan Driver / AdrenoTools"): Keep available on ALL Vulkan 1.1+ API 28+ devices (Adreno, Mali, Xclipse, PowerVR) even when `FA_BACKEND_ZINK_SYSTEM` is gated off — never lock users out of Turnip, PanVK, RADV, or Qualcomm `v886.6+`. Run `fa_zink_check_vk_caps()` against the loaded custom driver via `fa-drivercheck zink-probe` / pre-flight check before `eglInitialize`.
+    - `FA_BACKEND_FREEDRENO_KGSL`: Hardware-gated to Adreno + accessible `/dev/kgsl-3d0` (hidden on Mali/Xclipse/PowerVR).
+    - `FA_BACKEND_LTW_NATIVE` / `FA_BACKEND_LTW_ANGLE`: Available on any GLES 3.0+ device (ANGLE requires detected system/external ANGLE).
+- **OnePlus 12 Baseline `fa-speedtest 1280x720` (DXT5, 2026-12-19):**
+  - Mesa `26.3.2` Freedreno KGSL (`FD750`): `12835 frames in 2735 ms` (`~0.213 ms/frame`).
+  - Patched LTW (Native GLES 3, Adreno 750): `8448 frames in 1531 ms` (`~0.181 ms/frame`).
+- **Hardware Verification Matrix & Mali Reminder (Phase 2E / Phase 3+):**
+  - **OnePlus 12 (`waffle`, primary Termux dev device)** — Snapdragon 8 Gen 3, Adreno 750, 16 GB RAM.
+  - **Dark's POCO X6 Pro (light-to-heavy CLI helper when online; keep test bundles small, no multi-GB downloads)** — MediaTek Dimensity 8300 Ultra, **Mali-G615 MC6** (Valhall CSF `v10`, 12 GB RAM): **REMINDER** — live-verify stock Mali Vulkan `zink-probe`, JimVulkan PanVK `v27.0.0` `zink-probe` + `fa-drivercheck` + `fa-speedtest`, and Patched LTW to confirm the Mesa `26.3` gate never falsely blocks PanVK or compatible Mali drivers.
+  - **Family Snapdragon 8 Gen 2 device (Adreno 740, occasional Termux access)** — borrow only when strictly needed to verify KGSL, Turnip, QCOM blobs, and LTW on a second Adreno generation.
+  - **Family Lava Blaze 2 5G (MediaTek Dimensity 6020, Mali-G57 MC2, Valhall JM `v9`, 4–6 GB RAM, occasional Termux access)** — borrow only when strictly needed for stock Mali `v9` `zink-probe`, JimVulkan PanVK `v9`, Patched LTW, and low-RAM ASTC 4x4 / Low-sprite stress checks.
+  - **Factorio-player friend (SoC TBD, light Termux + Phase 3+ APK tester)** — may run a few CLI commands and test real Factorio gameplay in the app phase.
+  - **Friend's Dimensity 8450 device (Mali-G720 MC7, Arm 5th-gen GPU, Vulkan 1.3)** — not a Termux tester; only ask for APK testing in Phase 3+ if specifically needed.

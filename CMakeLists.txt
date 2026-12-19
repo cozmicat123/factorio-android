@@ -160,6 +160,36 @@ set_target_properties(factorio_gl_layer PROPERTIES
     CXX_VISIBILITY_PRESET hidden
 )
 
+
+# ---------------------------------------------------------------------------
+# 5c. GPU-vendor / AdrenoTools / toggle gating + Android EGL drivercheck & speedtest
+# ---------------------------------------------------------------------------
+add_library(factorio_gpu_gating STATIC
+    native/graphics/gpu_gating.c
+)
+target_include_directories(factorio_gpu_gating PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/native/graphics"
+)
+target_compile_options(factorio_gpu_gating PRIVATE ${FA_STRICT_C_FLAGS})
+
+if(FACTORIO_BUILD_CLI)
+    foreach(tool IN ITEMS drivercheck speedtest)
+        add_executable(fa-${tool}
+            native/graphics/${tool}.c
+        )
+        target_include_directories(fa-${tool} PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/native/graphics"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/MojoSDL/include"
+        )
+        target_compile_options(fa-${tool} PRIVATE ${FA_STRICT_C_FLAGS})
+        target_link_libraries(fa-${tool} PRIVATE factorio_gpu_gating dl m)
+        if(FACTORIO_BUILD_MOJOSDL)
+            target_compile_definitions(fa-${tool} PRIVATE FA_HAS_MOJOEXEC=1)
+            target_link_libraries(fa-${tool} PRIVATE mojoexec)
+        endif()
+    endforeach()
+endif()
+
 # ---------------------------------------------------------------------------
 # 6. CLI smoke runner (Termux / adb shell headless --version & --benchmark)
 # ---------------------------------------------------------------------------

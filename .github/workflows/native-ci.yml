@@ -118,6 +118,18 @@ jobs:
             "$(pwd)/build-host-tests/libmock_gl.so" \
             "$(pwd)/build-host-tests/gl_tmp" --half
 
+      - name: Build & run GPU-vendor / AdrenoTools / toggle gating tests under ASan + UBSan
+        run: |
+          set -euo pipefail
+          mkdir -p build-host-tests
+          SAN="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          WARN="-Wall -Wextra -Werror -Wshadow -Wundef -Wnull-dereference -Wstrict-prototypes -Wmissing-prototypes -Werror=format-security"
+          clang -std=c17 -O1 -g ${SAN} ${WARN} \
+            -Inative/graphics \
+            native/graphics/gpu_gating.c native/tests/test_gpu_gating.c \
+            -o build-host-tests/test_gpu_gating -lm
+          ./build-host-tests/test_gpu_gating
+
   build-native-arm64:
     runs-on: ubuntu-24.04
     needs: lint-and-hygiene
@@ -164,7 +176,7 @@ jobs:
             --header-filter='^.*/native/.*$' \
             --checks="${CHECKS}" \
             --warnings-as-errors='*' \
-            native/core/*.c native/sdl_bridge/*.c
+            native/core/*.c native/sdl_bridge/*.c native/graphics/*.c
 
       - name: Audit built ELF artifacts (ABI, 16KB page align, NX stack, no TEXTREL, TLS align, symbols)
         run: |
@@ -176,7 +188,7 @@ jobs:
           NM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
 
           ALLOW_NEEDED='^(libc|libm|libdl|liblog|libandroid|libGLESv1_CM|libGLESv2|libOpenSLES|libaaudio|libvulkan|libmojoexec|libbionicextras|libSDL3)\.so$'
-          for f in factorio-cli libbionicextras.so libSDL3_bridge.so libfactorio_gl_layer.so libSDL3.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
+          for f in factorio-cli fa-drivercheck fa-speedtest libbionicextras.so libSDL3_bridge.so libfactorio_gl_layer.so libSDL3.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
             path="${BIN_DIR}/${f}"
             test -f "${path}"
             echo "=== ${f} ==="

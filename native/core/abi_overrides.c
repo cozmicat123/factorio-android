@@ -490,7 +490,8 @@ static int s_dladdr(const void *addr, Dl_info *info) {
 static void *s_dlopen(const char *name, int flags) {
     void *h = dlopen(name, flags & ~0x8 /* strip glibc RTLD_DEEPBIND */);
     if (!h && name) {
-        fa_log("dlopen(%s) failed: %s", name, dlerror());
+        /* Never call dlerror() here: it clears thread-local state before Factorio reads it. */
+        fa_log("dlopen(%s) failed", name);
     }
     return h;
 }
@@ -514,7 +515,13 @@ static ssize_t s_readlink(const char *p, char *buf, size_t n) {
 
 static int s_open(const char *p, int flags, ...) {
     mode_t mode = 0;
-    if (flags & (O_CREAT | O_TMPFILE)) {
+    int need_mode = (flags & O_CREAT) != 0;
+#ifdef O_TMPFILE
+    if ((flags & O_TMPFILE) == O_TMPFILE) {
+        need_mode = 1;
+    }
+#endif
+    if (need_mode) {
         va_list ap;
         va_start(ap, flags);
         mode = (mode_t)va_arg(ap, int);
