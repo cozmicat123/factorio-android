@@ -3313,7 +3313,7 @@ static void* astc_tidy(void* unused) {
         count++;
     }
     closedir(dir);
-    qsort(entries, count, sizeof *entries, astc_older);
+    if (count > 1) qsort(entries, count, sizeof *entries, astc_older);
     for (size_t i = 0; i < count && total > room; i++) {
         char path[PATH_MAX];
         snprintf(path, sizeof path, "%s/%s", astc_dir, entries[i].name);
