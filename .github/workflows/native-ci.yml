@@ -80,6 +80,44 @@ jobs:
             "$(pwd)/build-host-tests/libSDL3_bridge.so" \
             "$(pwd)/build-host-tests/libmock_sdl3.so"
 
+      - name: Build & run GL ASTC / Low-sprite layer tests under ASan + UBSan
+        run: |
+          set -euo pipefail
+          mkdir -p build-host-tests/gl_tmp build-host-tests/astc_obj
+          SAN="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          ASTC_DEFS="-DNDEBUG -DASTCENC_NEON=0 -DASTCENC_SVE=0 -DASTCENC_SSE=0 -DASTCENC_AVX=0 -DASTCENC_POPCNT=0 -DASTCENC_F16C=0"
+          for f in third_party/astc-encoder/Source/astcenc_*.cpp native/gl_layer/low-astc-encode.cpp; do
+            obj="build-host-tests/astc_obj/$(basename "${f}" .cpp).o"
+            clang++ -std=c++17 -O1 -g -fPIC -fvisibility=hidden ${SAN} ${ASTC_DEFS} \
+              -Ithird_party/astc-encoder/Source -Inative/gl_layer -c "${f}" -o "${obj}"
+          done
+          ar rcs build-host-tests/libastcenc_host.a build-host-tests/astc_obj/*.o
+          clang -std=gnu17 -O1 -g -fPIC ${SAN} -Wall -Wextra -Wshadow -Werror \
+            -Inative/gl_layer -Ithird_party/MojoSDL/include \
+            -c native/gl_layer/gl_layer.c -o build-host-tests/gl_layer.o
+          clang++ -O1 -g -fPIC -shared ${SAN} \
+            build-host-tests/gl_layer.o build-host-tests/libastcenc_host.a \
+            -Wl,--version-script=native/gl_layer/gl_layer.map \
+            -o build-host-tests/libfactorio_gl_layer.so -ldl -lm -lpthread
+          clang -std=gnu17 -O1 -g -fPIC -shared ${SAN} -Wall -Wextra -Werror \
+            -Ithird_party/MojoSDL/include \
+            native/tests/mock_gl.c -o build-host-tests/libmock_gl.so
+          clang -std=gnu17 -O1 -g ${SAN} -Wall -Wextra -Wshadow -Werror \
+            -Inative/gl_layer -Ithird_party/MojoSDL/include \
+            -c native/tests/test_gl_layer.c -o build-host-tests/test_gl_layer.o
+          clang++ -O1 -g ${SAN} \
+            build-host-tests/test_gl_layer.o build-host-tests/libastcenc_host.a \
+            -o build-host-tests/test_gl_layer -ldl -lm -lpthread
+          # Live gl_layer keeps process-lifetime tables & detached worker threads; run with full ASan+UBSan, LSan disabled
+          ASAN_OPTIONS=detect_leaks=0 ./build-host-tests/test_gl_layer \
+            "$(pwd)/build-host-tests/libfactorio_gl_layer.so" \
+            "$(pwd)/build-host-tests/libmock_gl.so" \
+            "$(pwd)/build-host-tests/gl_tmp"
+          ASAN_OPTIONS=detect_leaks=0 ./build-host-tests/test_gl_layer \
+            "$(pwd)/build-host-tests/libfactorio_gl_layer.so" \
+            "$(pwd)/build-host-tests/libmock_gl.so" \
+            "$(pwd)/build-host-tests/gl_tmp" --half
+
   build-native-arm64:
     runs-on: ubuntu-24.04
     needs: lint-and-hygiene
@@ -137,7 +175,8 @@ jobs:
           OBJDUMP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
           NM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
 
-          for f in factorio-cli libbionicextras.so libSDL3_bridge.so libSDL3.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
+          ALLOW_NEEDED='^(libc|libm|libdl|liblog|libandroid|libGLESv1_CM|libGLESv2|libOpenSLES|libaaudio|libvulkan|libmojoexec|libbionicextras|libSDL3)\.so$'
+          for f in factorio-cli libbionicextras.so libSDL3_bridge.so libfactorio_gl_layer.so libSDL3.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
             path="${BIN_DIR}/${f}"
             test -f "${path}"
             echo "=== ${f} ==="
@@ -148,11 +187,18 @@ jobs:
             dyn=$("${READELF}" -d "${path}")
             grep 'NEEDED' <<< "${dyn}" || true
 
-            # Disallow libc++_shared.so under c++_static
+            # Disallow libc++_shared.so under c++_static and enforce strict DT_NEEDED allowlist
             if grep -q 'libc++_shared.so' <<< "${dyn}"; then
               echo "ERROR: ${f} unexpectedly links libc++_shared.so under c++_static"
               exit 1
             fi
+            while IFS= read -r lib; do
+              [ -z "${lib}" ] && continue
+              if ! grep -Eq "${ALLOW_NEEDED}" <<< "${lib}"; then
+                echo "ERROR: ${f} has disallowed DT_NEEDED: ${lib}"
+                exit 1
+              fi
+            done < <(awk -F'[][]' '/NEEDED/ {print $2}' <<< "${dyn}")
 
             # Disallow TEXTREL (rejected by Android API 23+)
             if grep -q 'TEXTREL' <<< "${dyn}"; then
@@ -194,4 +240,14 @@ jobs:
           # Verify SDL3_DYNAMIC_API bridge symbol
           bridge_syms=$("${NM}" -D "${BIN_DIR}/libSDL3_bridge.so")
           grep -q ' T SDL_DYNAPI_entry$' <<< "${bridge_syms}"
+          # Verify libfactorio_gl_layer.so exports & zero leaked C++/astcenc symbols
+          gl_syms=$("${NM}" -D --defined-only "${BIN_DIR}/libfactorio_gl_layer.so")
+          grep -q ' T eglCreateContext$' <<< "${gl_syms}"
+          grep -q ' T eglGetProcAddress$' <<< "${gl_syms}"
+          grep -q ' T glXGetProcAddress$' <<< "${gl_syms}"
+          grep -q ' T glXGetProcAddressARB$' <<< "${gl_syms}"
+          if grep -Eq '_Z|astcenc|low_astc' <<< "${gl_syms}"; then
+            echo "ERROR: libfactorio_gl_layer.so leaked internal C++/astcenc symbols"
+            exit 1
+          fi
           echo "All ELF ABI & security audits passed."

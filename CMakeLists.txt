@@ -100,6 +100,67 @@ set_target_properties(SDL3_bridge PROPERTIES
 )
 
 # ---------------------------------------------------------------------------
+# 5b. Standalone GL ASTC 4x4 + Low-sprite + OpenGL 3.3->4.1 shim (libfactorio_gl_layer.so)
+#     Upstream: JulioFerrero/pocket-foundry@7bb35b37 + ARM-software/astc-encoder@5.7.1
+# ---------------------------------------------------------------------------
+set(ASTCENC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/astc-encoder/Source")
+file(GLOB ASTCENC_CORE_SOURCES CONFIGURE_DEPENDS "${ASTCENC_DIR}/astcenc_*.cpp")
+
+add_library(astcenc_core STATIC
+    ${ASTCENC_CORE_SOURCES}
+    native/gl_layer/low-astc-encode.cpp
+)
+target_include_directories(astcenc_core PRIVATE
+    "${ASTCENC_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/native/gl_layer"
+)
+target_compile_features(astcenc_core PRIVATE cxx_std_17)
+set_target_properties(astcenc_core PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_compile_definitions(astcenc_core PRIVATE
+    NDEBUG
+    ASTCENC_SVE=0
+    ASTCENC_SSE=0
+    ASTCENC_AVX=0
+    ASTCENC_POPCNT=0
+    ASTCENC_F16C=0
+)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR ANDROID_ABI STREQUAL "arm64-v8a")
+    target_compile_definitions(astcenc_core PRIVATE ASTCENC_NEON=1)
+else()
+    target_compile_definitions(astcenc_core PRIVATE ASTCENC_NEON=0)
+endif()
+target_compile_options(astcenc_core PRIVATE -O3)
+
+add_library(factorio_gl_layer SHARED
+    native/gl_layer/gl_layer.c
+)
+target_include_directories(factorio_gl_layer PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/native/gl_layer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/MojoSDL/include"
+)
+target_compile_options(factorio_gl_layer PRIVATE
+    -Wall -Wextra -Wshadow -Werror
+)
+target_link_libraries(factorio_gl_layer PRIVATE astcenc_core dl m)
+if(NOT ANDROID)
+    target_link_libraries(factorio_gl_layer PRIVATE pthread)
+endif()
+target_link_options(factorio_gl_layer PRIVATE
+    -Wl,--exclude-libs,ALL
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/native/gl_layer/gl_layer.map"
+)
+if(ANDROID AND ANDROID_NDK)
+    target_link_options(factorio_gl_layer PRIVATE -static-libstdc++)
+endif()
+set_target_properties(factorio_gl_layer PROPERTIES
+    OUTPUT_NAME "factorio_gl_layer"
+    CXX_VISIBILITY_PRESET hidden
+)
+
+# ---------------------------------------------------------------------------
 # 6. CLI smoke runner (Termux / adb shell headless --version & --benchmark)
 # ---------------------------------------------------------------------------
 if(FACTORIO_BUILD_CLI)
