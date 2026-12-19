@@ -1,0 +1,6 @@
+{
+    global:
+        Java_io_github_cozmicat123_factorio_*;
+    local:
+        *;
+};

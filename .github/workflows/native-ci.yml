@@ -160,7 +160,8 @@ jobs:
             -DANDROID_STL=c++_static \
             -DCMAKE_BUILD_TYPE=Release \
             -DFACTORIO_BUILD_MOJOSDL=ON \
-            -DFACTORIO_BUILD_CLI=ON
+            -DFACTORIO_BUILD_CLI=ON \
+            -DFACTORIO_BUILD_APP_JNI=ON
 
       - name: Build native targets
         run: |
@@ -176,7 +177,7 @@ jobs:
             --header-filter='^.*/native/.*$' \
             --checks="${CHECKS}" \
             --warnings-as-errors='*' \
-            native/core/*.c native/sdl_bridge/*.c native/graphics/*.c
+            native/core/*.c native/sdl_bridge/*.c native/graphics/*.c native/app_jni/*.c
 
       - name: Audit built ELF artifacts (ABI, 16KB page align, NX stack, no TEXTREL, TLS align, symbols)
         run: |
@@ -188,7 +189,7 @@ jobs:
           NM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
 
           ALLOW_NEEDED='^(libc|libm|libdl|liblog|libandroid|libGLESv1_CM|libGLESv2|libOpenSLES|libaaudio|libvulkan|libmojoexec|libbionicextras|libSDL3)\.so$'
-          for f in factorio-cli fa-drivercheck fa-speedtest libbionicextras.so libSDL3_bridge.so libfactorio_gl_layer.so libSDL3.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
+          for f in factorio-cli fa-drivercheck fa-speedtest libbionicextras.so libSDL3_bridge.so libfactorio_gl_layer.so libfactorio_app.so libSDL3.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
             path="${BIN_DIR}/${f}"
             test -f "${path}"
             echo "=== ${f} ==="
@@ -260,6 +261,14 @@ jobs:
           grep -q ' T glXGetProcAddressARB$' <<< "${gl_syms}"
           if grep -Eq '_Z|astcenc|low_astc' <<< "${gl_syms}"; then
             echo "ERROR: libfactorio_gl_layer.so leaked internal C++/astcenc symbols"
+            exit 1
+          fi
+          # Verify libfactorio_app.so exports only JNI symbols
+          app_syms=$("${NM}" -D --defined-only "${BIN_DIR}/libfactorio_app.so")
+          grep -q ' T Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeRunFactorio$' <<< "${app_syms}"
+          grep -q ' T Java_io_github_cozmicat123_factorio_core_system_NativeXz_open$' <<< "${app_syms}"
+          if grep -Eq ' T (mi_|lzma_|fa_elf_)' <<< "${app_syms}"; then
+            echo "ERROR: libfactorio_app.so leaked internal mimalloc/lzma/loader symbols"
             exit 1
           fi
           echo "All ELF ABI & security audits passed."

@@ -13,6 +13,7 @@ endif()
 
 option(FACTORIO_BUILD_MOJOSDL "Build MojoSDL + mojoexec (requires Android NDK)" ${ANDROID})
 option(FACTORIO_BUILD_CLI "Build Termux/Android CLI loader binary (factorio-cli)" ON)
+option(FACTORIO_BUILD_APP_JNI "Build Android app JNI library (libfactorio_app.so + liblzma)" OFF)
 
 # Place all runtime artifacts in a single directory so dlopen finds sibling .so files cleanly.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -200,4 +201,50 @@ if(FACTORIO_BUILD_CLI)
     target_compile_options(factorio-cli PRIVATE ${FA_STRICT_C_FLAGS})
     target_link_libraries(factorio-cli PRIVATE factorio_loader)
     add_dependencies(factorio-cli bionicextras SDL3_bridge)
+endif()
+
+# ---------------------------------------------------------------------------
+# 7. Android App JNI library (libfactorio_app.so: ELF loader + gpu_gating + multithreaded liblzma)
+#    Adapted from JulioFerrero/pocket-foundry@7bb35b37 (app/src/main/cpp/CMakeLists.txt)
+# ---------------------------------------------------------------------------
+if(FACTORIO_BUILD_APP_JNI)
+    include(FetchContent)
+    FetchContent_Declare(xz
+        URL https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz
+        URL_HASH SHA256=7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(xz)
+    if(NOT xz_POPULATED)
+        FetchContent_Populate(xz)
+        set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+        set(XZ_NLS OFF CACHE BOOL "" FORCE)
+        add_subdirectory(${xz_SOURCE_DIR} ${xz_BINARY_DIR} EXCLUDE_FROM_ALL)
+    endif()
+
+    add_library(factorio_app SHARED
+        native/app_jni/factorio_jni.c
+        native/app_jni/xz_jni.c
+    )
+    target_include_directories(factorio_app PRIVATE
+        "${xz_SOURCE_DIR}/src/liblzma/api"
+    )
+    target_compile_options(factorio_app PRIVATE ${FA_STRICT_C_FLAGS} -O2)
+    target_link_libraries(factorio_app PRIVATE
+        factorio_loader
+        factorio_gpu_gating
+        liblzma
+        dl
+    )
+    if(ANDROID)
+        target_link_libraries(factorio_app PRIVATE log)
+    endif()
+    target_link_options(factorio_app PRIVATE
+        -Wl,--exclude-libs,ALL
+        "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/native/app_jni/factorio_app.map"
+    )
+    set_target_properties(factorio_app PROPERTIES
+        OUTPUT_NAME "factorio_app"
+        C_VISIBILITY_PRESET hidden
+    )
 endif()

@@ -139,7 +139,7 @@ static void plain_atlas(void) {
     free(pixels);
 }
 
-static void make_atlas(void) {
+static GLuint make_atlas(void) {
     GLuint tex;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -149,6 +149,7 @@ static void make_atlas(void) {
     else plain_atlas();
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    return tex;
 }
 
 static void quad(int index, float x, float y, float w, float h, unsigned cell, unsigned char shade) {
@@ -264,7 +265,7 @@ int main(int argc, char **argv) {
         return fa_exit_clean(2);
     }
     glUseProgram(drawing);
-    make_atlas();
+    GLuint atlas_tex = make_atlas();
     make_buffers();
 
     GLuint fbo = 0, color_tex = 0;
@@ -275,6 +276,7 @@ int main(int argc, char **argv) {
             fa_egl_close(&host);
             return fa_exit_clean(2);
         }
+        glBindTexture(GL_TEXTURE_2D, atlas_tex);
         glViewport(0, 0, widths[s], heights[s]);
         for (int i = 0; i < WARM_UP_FRAMES; i++, frame++) {
             draw(frame);
