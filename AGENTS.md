@@ -28,7 +28,7 @@ The owner has only Termux on a phone, no PC, and does not read or edit code by h
 - **Short commands (`<= 15` lines) with short output (`<= 80` lines):** Print between `--- OUTPUT START ---` and `--- OUTPUT END ---` (`| head -n 80`) and ask to paste only those lines.
 - **Write verification:** After every `cat <<'EOF'` or edit, run `wc -l`, `sha256sum` (or `git diff --stat`), and syntax checks inside the same command.
 - **Multi-file audits:** Run `rm -rf "$HOME/storage/downloads/audit" && mkdir -p "$HOME/storage/downloads/audit"` first, then bundle fresh files with `=== FILE: <path> | LINES: <n> | SHA256: <hash> ===` headers/footers.
-- **Termux OS & Downloads hygiene:** Never use `/tmp` (use `$TMPDIR`/`.cache/`), `ln` hardlinks (`ln -s`), non-stdlib Termux `python3` imports (no `PyYAML`), `curl|head` under `pipefail`, or `find` without `-type f`. Always `rm -f` before writing to `/sdcard/Download/`; keep only `pack-factorio-android.txt` and current `out-factorio-android*.txt` there.
+- **Termux OS & Downloads hygiene:** Never use `/tmp` (use `$TMPDIR`/`.cache/`), `ln` hardlinks (`ln -s`), non-stdlib Termux `python3` imports (no `PyYAML`), `curl|head` or `| grep -q` under `pipefail`, or `find` without `-type f`. Always `rm -f` before writing to `/sdcard/Download/`; keep only `pack-factorio-android.txt` and current `out-factorio-android*.txt` there.
 
 ## Verification, Git, Benchmarks & Security
 - **Verify real execution:** Never trust READMEs, flags, or patches until CI/build scripts AND live on-device runs confirm execution without silent fallback. Filter for unrooted Android; separate proven facts from hypotheses.
