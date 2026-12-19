@@ -1,0 +1,20 @@
+// Adapted from JulioFerrero/pocket-foundry@7bb35b37 (settings.gradle), GPL-3.0.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'factorio-android'
+
+include ':app'

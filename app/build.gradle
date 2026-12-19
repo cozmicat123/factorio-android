@@ -1,0 +1,59 @@
+// Adapted from JulioFerrero/pocket-foundry@7bb35b37 (app/build.gradle), GPL-3.0.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'io.github.cozmicat123.factorio'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'io.github.cozmicat123.factorio'
+        minSdk = 29
+        targetSdk = 34
+        versionCode = project.versionCode.toInteger()
+        versionName = project.versionName
+        ndk.abiFilters += 'arm64-v8a'
+    }
+
+    // Extracted native libraries are required for mojoexec nsbypass, Mesa LIBGL_DRIVERS_PATH,
+    // and Android 10+ W^X execution of libfa_drivercheck.so / libfa_speedtest.so.
+    packaging.jniLibs.useLegacyPackaging = true
+    packaging.dex.useLegacyPackaging = true
+    androidResources.localeFilters += ['en']
+    packaging.resources.excludes += 'org/apache/commons/codec/**'
+
+    sourceSets.main {
+        java.srcDirs += [
+            '../third_party/MojoSDL/jni_bindings/src/main/java',
+            '../third_party/mojoexec/jni_bindings/src/main/java',
+        ]
+        jniLibs.srcDirs += ['build/staged-jniLibs']
+    }
+
+    buildTypes.release {
+        minifyEnabled = true
+        shrinkResources = true
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        lintConfig = file('lint.xml')
+        abortOnError = true
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'org.apache.commons:commons-compress:1.28.0'
+    testImplementation 'junit:junit:4.13.2'
+    // Android's org.json is a stub in local JVM unit tests.
+    testImplementation 'org.json:json:20240303'
+}

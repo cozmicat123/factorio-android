@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from JulioFerrero/pocket-foundry@7bb35b37 (themes.xml), GPL-3.0. -->
+<resources>
+    <style name="Theme.FactorioAndroid.Launcher" parent="android:Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/stage</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.FactorioAndroid.Game" parent="Theme.FactorioAndroid.Launcher">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <color name="stage">#141314</color>
+</resources>

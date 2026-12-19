@@ -1,0 +1,180 @@
+name: Android APK CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MESA_VERSION: '26.3.2'
+  MESA_URL: 'https://archive.mesa3d.org/mesa-26.3.2.tar.xz'
+  MESA_SHA256: 'a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
+  LTW_REPO: 'https://github.com/MojoLauncher/LTW.git'
+  LTW_REF: '0d2adfb90f25dba459f6281c0170df09b4f49e8f'
+  VEL_REPO: 'https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git'
+  VEL_TAG: 'vulkan-sdk-1.4.370.0'
+
+jobs:
+  build-and-verify-apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout with submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle (wrapper validation + cache)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+
+      - name: Compute graphics cache keys (shared with graphics-backends.yml)
+        id: keys
+        run: |
+          set -euo pipefail
+          NDK_VER="$(basename "${ANDROID_NDK_HOME}")"
+          MESA_HASH="$(cat patches/mesa/*.patch patches/timeline/*.patch scripts/graphics/build-mesa.sh scripts/graphics/mesa-android.crossfile scripts/graphics/build-timeline.sh | sha256sum | awk '{print substr($1,1,16)}')"
+          LTW_HASH="$(cat patches/ltw/*.patch scripts/graphics/build-ltw.sh | sha256sum | awk '{print substr($1,1,16)}')"
+          echo "mesa_key=mesa-${MESA_VERSION}-timeline-${VEL_TAG}-${NDK_VER}-${MESA_HASH}" >> "$GITHUB_OUTPUT"
+          echo "ltw_key=ltw-${LTW_REF:0:10}-${NDK_VER}-${LTW_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached Mesa + timeline artifacts
+        id: mesa-cache
+        uses: actions/cache@v5
+        with:
+          path: out/mesa-timeline
+          key: ${{ steps.keys.outputs.mesa_key }}
+
+      - name: Restore cached patched LTW artifact
+        id: ltw-cache
+        uses: actions/cache@v5
+        with:
+          path: out/ltw
+          key: ${{ steps.keys.outputs.ltw_key }}
+
+      - name: Install Ninja + graphics build tools (if cache miss)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          if [ "${{ steps.mesa-cache.outputs.cache-hit }}" != "true" ]; then
+            sudo apt-get install -y build-essential ccache pkg-config flex bison glslang-tools gettext-base python3-venv
+            python3 -m venv "$RUNNER_TEMP/meson-venv"
+            "$RUNNER_TEMP/meson-venv/bin/pip" install --no-cache-dir 'meson>=1.5.0' mako pyyaml packaging
+            echo "$RUNNER_TEMP/meson-venv/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build Mesa 26.3.2 + timeline layer (only on cache miss)
+        if: steps.mesa-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src"
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/src/mesa.tar.xz" "${MESA_URL}"
+          echo "${MESA_SHA256}  $RUNNER_TEMP/src/mesa.tar.xz" | sha256sum -c -
+          tar -xf "$RUNNER_TEMP/src/mesa.tar.xz" -C "$RUNNER_TEMP/src"
+          git clone --depth 1 --branch "${VEL_TAG}" "${VEL_REPO}" "$RUNNER_TEMP/src/Vulkan-ExtensionLayer"
+          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" "$RUNNER_TEMP/build-mesa" "out/mesa-timeline"
+          bash scripts/graphics/build-timeline.sh "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" "$RUNNER_TEMP/build-vel" "out/mesa-timeline"
+
+      - name: Build patched LTW (only on cache miss)
+        if: steps.ltw-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src"
+          git clone "${LTW_REPO}" "$RUNNER_TEMP/src/LTW"
+          git -C "$RUNNER_TEMP/src/LTW" checkout "${LTW_REF}"
+          bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" "$RUNNER_TEMP/build-ltw" "out/ltw"
+
+      - name: Build native Android ARM64 libraries (CMake + NDK)
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-android-arm64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFACTORIO_BUILD_MOJOSDL=ON \
+            -DFACTORIO_BUILD_CLI=ON \
+            -DFACTORIO_BUILD_APP_JNI=ON
+          cmake --build build-android-arm64 -j"$(nproc)"
+
+      - name: Stage all ARM64 .so artifacts into app/build/staged-jniLibs/arm64-v8a
+        run: |
+          set -euo pipefail
+          DST="app/build/staged-jniLibs/arm64-v8a"
+          rm -rf "${DST}" && mkdir -p "${DST}"
+          for f in libfactorio_app.so libbionicextras.so libSDL3.so libSDL3_bridge.so libfactorio_gl_layer.so libmojoexec.so liblinkerhook.so libfopenhook.so; do
+            cp "build-android-arm64/bin/${f}" "${DST}/${f}"
+          done
+          # Rename native probe executables as lib*.so so Android extracts them into nativeLibraryDir
+          cp "build-android-arm64/bin/fa-drivercheck" "${DST}/libfa_drivercheck.so"
+          cp "build-android-arm64/bin/fa-speedtest" "${DST}/libfa_speedtest.so"
+          cp out/mesa-timeline/libEGL_mesa.so "${DST}/libEGL_mesa.so"
+          cp out/mesa-timeline/libgallium_dri.so "${DST}/libgallium_dri.so"
+          cp out/mesa-timeline/libVkLayer_khronos_timeline_semaphore.so "${DST}/libVkLayer_khronos_timeline_semaphore.so"
+          cp out/ltw/libltw.so "${DST}/libltw.so"
+          ls -lh "${DST}"
+
+      - name: Ensure Android SDK 36 + build-tools 36.0.0
+        run: |
+          set -euo pipefail
+          SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKM}" --licenses > /dev/null || true
+          "${SDKM}" 'platforms;android-36' 'build-tools;36.0.0' > /dev/null
+
+      - name: Run JUnit tests, Android Lint, Debug & R8 Release APK builds
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+
+      - name: Verify 16 KB zipalign & manifest invariants (no android:isGame)
+        run: |
+          set -euo pipefail
+          ZIPALIGN="${ANDROID_HOME}/build-tools/36.0.0/zipalign"
+          AAPT2="${ANDROID_HOME}/build-tools/36.0.0/aapt2"
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -f "${DEBUG_APK}"
+          test -f "${RELEASE_APK}"
+          ls -lh "${DEBUG_APK}" "${RELEASE_APK}"
+
+          "${ZIPALIGN}" -c -P 16 -v 4 "${DEBUG_APK}" > /dev/null
+          "${ZIPALIGN}" -c -P 16 -v 4 "${RELEASE_APK}" > /dev/null
+          echo "16 KB zipalign verified on debug & R8 release APKs."
+
+          BADGING="$("${AAPT2}" dump badging "${DEBUG_APK}")"
+          if grep -qiE 'isGame|appCategory' <<< "${BADGING}"; then
+            echo "ERROR: APK manifest unexpectedly contains isGame/appCategory"
+            exit 1
+          fi
+          echo "Manifest invariant verified: zero isGame/appCategory."
+
+      - name: Upload Debug & Release APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: factorio-android-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error

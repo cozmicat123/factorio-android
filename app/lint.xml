@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Keep strict lint on app/src, ignore upstream unmodified submodule bindings -->
+    <issue id="all">
+        <ignore path="**/third_party/MojoSDL/**" />
+        <ignore path="**/third_party/mojoexec/**" />
+    </issue>
+</lint>
