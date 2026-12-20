@@ -93,8 +93,9 @@ jobs:
           echo "${MESA_SHA256}  $RUNNER_TEMP/src/mesa.tar.xz" | sha256sum -c -
           tar -xf "$RUNNER_TEMP/src/mesa.tar.xz" -C "$RUNNER_TEMP/src"
           git clone --depth 1 --branch "${VEL_TAG}" "${VEL_REPO}" "$RUNNER_TEMP/src/Vulkan-ExtensionLayer"
-          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" "$RUNNER_TEMP/build-mesa" "out/mesa-timeline"
-          bash scripts/graphics/build-timeline.sh "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" "$RUNNER_TEMP/build-vel" "out/mesa-timeline"
+          mkdir -p out/mesa-timeline
+          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
+          bash scripts/graphics/build-timeline.sh "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
 
       - name: Build patched LTW (only on cache miss)
         if: steps.ltw-cache.outputs.cache-hit != 'true'
@@ -103,7 +104,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/src"
           git clone "${LTW_REPO}" "$RUNNER_TEMP/src/LTW"
           git -C "$RUNNER_TEMP/src/LTW" checkout "${LTW_REF}"
-          bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" "$RUNNER_TEMP/build-ltw" "out/ltw"
+          mkdir -p out/ltw
+          bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" out/ltw
 
       - name: Build native Android ARM64 libraries (CMake + NDK)
         run: |

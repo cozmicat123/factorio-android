@@ -5,9 +5,7 @@ import io.github.cozmicat123.factorio.core.system.objects
 import org.json.JSONObject
 
 /**
- * Curated on-demand AdrenoTools Vulkan driver sources (never bundled in APK;
- * zero automatic background network calls — fetched only when user taps Download).
- * Selections are empirically backed by turnip-audit-a750 and Phase 2 4-GPU verification.
+ * Curated on-demand AdrenoTools Vulkan driver sources (downloaded only when requested).
  */
 object DriverCatalog {
     enum class Vendor(val code: Int, val label: String) {
@@ -27,10 +25,13 @@ object DriverCatalog {
         val name: String,
         val vendor: Vendor,
         val repo: String,
+        val author: String,
         val assetKeywords: List<String>,
         val excludeKeywords: List<String> = emptyList(),
         val about: String,
-    )
+    ) {
+        val url: String get() = "https://github.com/$repo"
+    }
 
     data class ResolvedRelease(
         val source: Source,
@@ -47,43 +48,50 @@ object DriverCatalog {
             name = "Turnip (Banners-AIO)",
             vendor = Vendor.ADRENO,
             repo = "The412Banner/Banners-Turnip",
+            author = "The412Banner",
             assetKeywords = listOf("Banners-AIO", ".zip"),
-            excludeKeywords = listOf("Linux"),
-            about = "Fastest verified Turnip on Adreno 750 (+2.28x pipeline bind vs Mojo Mesa 26.3.1); chip-ID gated across Adreno 6xx/7xx/8xx.",
+            excludeKeywords = listOf("Linux", "Wayland", "glibc"),
+            about = "Mesa Turnip AdrenoTools Vulkan driver for Adreno 6xx, 7xx, and 8xx GPUs.",
         ),
         Source(
             id = "banners-turnip-std",
             name = "Turnip (Banners Standard)",
             vendor = Vendor.ADRENO,
             repo = "The412Banner/Banners-Turnip",
+            author = "The412Banner",
             assetKeywords = listOf("Turnip-", ".zip"),
-            excludeKeywords = listOf("AIO", "OneUI", "Linux", "8xx"),
-            about = "Clean upstream WSI fallback Turnip build for Adreno 6xx/7xx.",
+            excludeKeywords = listOf("AIO", "OneUI", "Linux", "Wayland", "glibc", "8xx", "710", "720", "Test"),
+            about = "Standard Mesa Turnip AdrenoTools Vulkan driver for Adreno 6xx and 7xx GPUs.",
         ),
         Source(
             id = "stevenmxz-turnip",
             name = "Turnip (StevenMXZ)",
             vendor = Vendor.ADRENO,
             repo = "StevenMXZ/Adreno-Tools-Drivers",
+            author = "StevenMXZ",
             assetKeywords = listOf("Turnip", ".zip"),
-            excludeKeywords = listOf("Linux"),
-            about = "Alternative AdrenoTools Turnip builds including Adreno 7xx gen1 (A710/A725) fixes.",
+            excludeKeywords = listOf("Linux", "Wayland", "glibc"),
+            about = "Mesa Turnip AdrenoTools Vulkan driver build by StevenMXZ.",
         ),
         Source(
             id = "mali-panvk",
-            name = "PanVK (JimVulkan)",
+            name = "PanVK",
             vendor = Vendor.MALI,
             repo = "JimVulkan/mali-panvk",
-            assetKeywords = listOf(".zip"),
-            about = "Open-source Mesa PanVK Vulkan 1.4 driver with full BCn emulation for Mali Bifrost, Valhall & CSF GPUs.",
+            author = "JimVulkan",
+            assetKeywords = listOf("mali-panvk", ".zip"),
+            excludeKeywords = listOf("Linux", "Wayland", "glibc"),
+            about = "Mesa PanVK Vulkan driver with BC texture emulation for Mali Bifrost, Valhall, and CSF GPUs.",
         ),
         Source(
             id = "radv-xclipse",
-            name = "RADV (JimVulkan Xclipse)",
+            name = "RADV (Xclipse)",
             vendor = Vendor.XCLIPSE,
             repo = "JimVulkan/radv-xclipse",
-            assetKeywords = listOf(".zip"),
-            about = "Open-source Mesa RADV Vulkan 1.4 driver with native BC textures for Samsung Xclipse GPUs.",
+            author = "JimVulkan",
+            assetKeywords = listOf("radv-xclipse", ".zip"),
+            excludeKeywords = listOf("Linux", "Wayland", "glibc"),
+            about = "Mesa RADV Vulkan driver for Samsung Xclipse GPUs.",
         ),
     )
 
@@ -103,8 +111,7 @@ object DriverCatalog {
             val name = asset.optString("name")
             source.assetKeywords.all { kw -> name.contains(kw, ignoreCase = true) } &&
                 source.excludeKeywords.none { ex -> name.contains(ex, ignoreCase = true) }
-        } ?: assets.firstOrNull { it.optString("name").endsWith(".zip", ignoreCase = true) }
-            ?: throw IllegalStateException("No matching .zip release asset in ${source.repo} ($tag)")
+        } ?: throw IllegalStateException("No matching Android AdrenoTools .zip in ${source.repo} ($tag)")
 
         val digest = chosen.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
         return ResolvedRelease(

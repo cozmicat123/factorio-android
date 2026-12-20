@@ -39,10 +39,10 @@ class WelcomeScreen(private val launcher: LauncherActivity) {
 
     val view: View = panel(launcher, "Factorio Android") {
         val download = row(launcher, Gravity.TOP) {
-            add(label(launcher, "Select the Linux arm64 .tar.xz from ", 14f, Factorio.MUTED))
+            add(label(launcher, "The Linux arm64 .tar.xz from ", 14f, Factorio.MUTED))
             add(link(launcher, "factorio.com", "https://factorio.com/download"))
         }
-        message("Native Android Factorio — zero proot, zero X11.", null, download, gpuNote, error)
+        message("Your own Factorio, running on this phone.", null, download, gpuNote, error)
         add(row(launcher) {
             add(button(launcher, "Driver", size = 15f) { DriverDialog(launcher).show() }, height = BUTTON_HEIGHT)
             add(button(launcher, "Logs", size = 15f) { LogActivity.open(launcher) }, height = BUTTON_HEIGHT, start = 4)
@@ -51,17 +51,16 @@ class WelcomeScreen(private val launcher: LauncherActivity) {
         })
     }
 
-    fun focus() = importButton.requestFocus()
-
     fun update(error: String?) {
-        gpuNote.text = "Detected GPU: ${Gpu.name ?: "Unknown"} (${Gpu.textureFormats.joinToString("/").ifEmpty { "GLES 3" }})"
-        gpuNote.shown = true
+        val gpu = Gpu.name
+        gpuNote.text = if (gpu != null) "$gpu · ${Gpu.textureFormats.joinToString("/").ifEmpty { "GLES 3" }}" else ""
+        gpuNote.shown = gpuNote.text.isNotEmpty()
         this.error.text = error
         this.error.shown = error != null
     }
 }
 
-class ImportScreen(private val launcher: LauncherActivity) {
+class ImportScreen(private val launcher: LauncherActivity, private val onProgress: (Int) -> Unit) {
     private val progress = Progress(launcher).apply { text.ellipsize = TextUtils.TruncateAt.MIDDLE }
     private var file = ""
 
@@ -71,10 +70,10 @@ class ImportScreen(private val launcher: LauncherActivity) {
         val paths = Paths(launcher)
         file = Uris.displayName(launcher, uri) ?: "Factorio"
         LauncherLog.write(paths.launcherLog, "Starting import of $file")
-        progress.show(file, 0f)
+        show(0)
         background("import", {
             GameImport.import(launcher, uri) { percent ->
-                launcher.runOnUiThread { progress.show(file, percent / 100f) }
+                launcher.runOnUiThread { show(percent) }
             }
         }) { result ->
             val failure = result.exceptionOrNull()
@@ -85,8 +84,13 @@ class ImportScreen(private val launcher: LauncherActivity) {
             }
             LauncherLog.write(paths.launcherLog, "Import complete: ${GameImport.installedVersion(launcher) ?: "ok"}")
             GuiSprites.reload()
-            progress.show(file, 1f)
-            view.postDelayed({ onFinished(null) }, 600)
+            show(100)
+            view.postDelayed({ onFinished(null) }, 1200)
         }
+    }
+
+    private fun show(value: Int) {
+        progress.show(file, value / 100f)
+        onProgress(value)
     }
 }

@@ -2,6 +2,7 @@ package io.github.cozmicat123.factorio
 
 import io.github.cozmicat123.factorio.core.game.FactorioConfig
 import io.github.cozmicat123.factorio.core.game.FactorioConfig.Compression
+import io.github.cozmicat123.factorio.core.game.GameImport
 import io.github.cozmicat123.factorio.core.runtime.BootSentinel
 import io.github.cozmicat123.factorio.core.saves.GameFilesProvider
 import io.github.cozmicat123.factorio.core.system.Paths
@@ -27,15 +28,31 @@ class StorageAndSentinelTest {
     @Test
     fun tarXzSanitizerBlocksTraversalAndSymlinkEscapes() {
         val root = temp.newFolder("extract").canonicalFile
-        val ok = entryTarget(root, "factorio/bin/arm64/factorio", strip = 1)
+        val ok = entryTarget(root, "./bin/arm64/factorio", strip = 0)
         assertEquals(File(root, "bin/arm64/factorio").canonicalPath, ok!!.canonicalPath)
 
+        val wrapped = entryTarget(root, "factorio/bin/arm64/factorio", strip = 0)
+        assertEquals(File(root, "factorio/bin/arm64/factorio").canonicalPath, wrapped!!.canonicalPath)
+
         assertThrows(IOException::class.java) {
-            entryTarget(root, "factorio/../../etc/passwd", strip = 1)
+            entryTarget(root, "factorio/../../etc/passwd", strip = 0)
         }
         assertThrows(IOException::class.java) {
             linkTarget(root, File(root, "bin/link"), "../../../outside", "factorio/bin/link")
         }
+    }
+
+    @Test
+    fun locateGameRootHandlesBothRootLevelAndWrappedArchives() {
+        val paths = Paths(temp.newFolder("files1"), temp.newFolder("cache1"), temp.newFolder("libs1"))
+
+        val rootLayout = temp.newFolder("staging-root")
+        File(rootLayout, "bin/arm64/factorio").apply { parentFile!!.mkdirs(); writeText("elf") }
+        assertEquals(rootLayout, GameImport.locateGameRoot(paths, rootLayout))
+
+        val wrappedLayout = temp.newFolder("staging-wrapped")
+        File(wrappedLayout, "factorio/bin/arm64/factorio").apply { parentFile!!.mkdirs(); writeText("elf") }
+        assertEquals(File(wrappedLayout, "factorio"), GameImport.locateGameRoot(paths, wrappedLayout))
     }
 
     @Test
@@ -53,7 +70,7 @@ class StorageAndSentinelTest {
 
     @Test
     fun bootSentinelTriggersSafeModeOnTwoEarlyCrashes() {
-        val paths = Paths(temp.newFolder("files"), temp.newFolder("cache"), temp.newFolder("libs"))
+        val paths = Paths(temp.newFolder("files2"), temp.newFolder("cache2"), temp.newFolder("libs2"))
         val settings = Settings(FakePrefs())
 
         BootSentinel.markBootStarting(paths, "zink-custom")

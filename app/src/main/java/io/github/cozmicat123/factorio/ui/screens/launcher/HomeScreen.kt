@@ -5,18 +5,17 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import io.github.cozmicat123.factorio.LauncherActivity
-import io.github.cozmicat123.factorio.core.drivers.Gpu
+import io.github.cozmicat123.factorio.core.drivers.DriverStore
 import io.github.cozmicat123.factorio.core.game.GameImport
 import io.github.cozmicat123.factorio.core.saves.GameFilesProvider
 import io.github.cozmicat123.factorio.core.saves.Saves
 import io.github.cozmicat123.factorio.core.system.Paths
-import io.github.cozmicat123.factorio.core.system.Phone
+import io.github.cozmicat123.factorio.core.system.Settings
 import io.github.cozmicat123.factorio.ui.kit.BUTTON_HEIGHT
 import io.github.cozmicat123.factorio.ui.kit.Factorio
 import io.github.cozmicat123.factorio.ui.kit.Frame
 import io.github.cozmicat123.factorio.ui.kit.MATCH
 import io.github.cozmicat123.factorio.ui.kit.Tone
-import io.github.cozmicat123.factorio.ui.kit.WRAP
 import io.github.cozmicat123.factorio.ui.kit.add
 import io.github.cozmicat123.factorio.ui.kit.button
 import io.github.cozmicat123.factorio.ui.kit.capped
@@ -33,12 +32,13 @@ import io.github.cozmicat123.factorio.ui.kit.withNote
 
 class HomeScreen(private val launcher: LauncherActivity) {
     private val paths = Paths(launcher)
+    private val settings = Settings(launcher)
     private val title = heading(launcher, "Factorio Android")
     private val continueSave = button(launcher, "Continue", Tone.GREEN, size = 17f) {
         Saves.newest(paths)?.let(launcher::play)
     }
     private val mainMenu = button(launcher, "Main menu", Tone.GREEN) { launcher.play(null) }
-    private val settings = button(launcher, "Settings") { launcher.showSettings(true) }
+    private val settingsBtn = button(launcher, "Settings") { launcher.showSettings(true) }
     private val files = button(launcher, "Files") { GameFilesProvider.open(launcher) }
     private val logs = button(launcher, "Logs") { LogActivity.open(launcher) }
     private val safeModeBanner = button(launcher, "Safe Mode: Reset Graphics", Tone.ORANGE) {
@@ -60,15 +60,15 @@ class HomeScreen(private val launcher: LauncherActivity) {
             add(stack(launcher, Frame.DEEP, padding = 8, gap = 4) {
                 add(continueSave, height = BUTTON_HEIGHT)
                 add(groove, height = 3)
-                add(mainMenu, height = 42)
-                add(settings, height = 40)
+                add(mainMenu, height = 40)
+                add(settingsBtn, height = 40)
                 add(files, height = 40)
                 add(logs, height = 40)
                 add(safeModeBanner, height = 40, top = 4)
                 spacer()
             }, height = 0, weight = 1f)
             add(footer)
-        }, 304, MATCH, Gravity.START, start = 24, top = 16, bottom = 16)
+        }, 288, MATCH, Gravity.START, start = 24, top = 16, bottom = 16)
     }
 
     fun update(safeModePrompt: Boolean, error: String?) {
@@ -83,7 +83,12 @@ class HomeScreen(private val launcher: LauncherActivity) {
         }
         safeModeBanner.shown = safeModePrompt
         val version = GameImport.installedVersion(launcher)
-        footerLeft.text = error ?: Phone.of(launcher).summary(Gpu.name)
+        val activeDriver = if (settings.backend == Settings.BackendChoice.ZINK_CUSTOM) {
+            DriverStore.find(paths, settings.customDriverId)?.name ?: settings.backend.label
+        } else {
+            settings.backend.label
+        }
+        footerLeft.text = error ?: activeDriver
         footerLeft.setTextColor(if (error != null) Factorio.ERROR else Factorio.MUTED)
         footerRight.text = version?.let { "v$it" }.orEmpty()
     }

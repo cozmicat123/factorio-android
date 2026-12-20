@@ -30,6 +30,7 @@ import io.github.cozmicat123.factorio.core.runtime.BootSentinel
 import io.github.cozmicat123.factorio.core.runtime.FactorioNative
 import io.github.cozmicat123.factorio.core.runtime.GLESProvider
 import io.github.cozmicat123.factorio.core.runtime.SurfaceViewSurfaceProvider
+import io.github.cozmicat123.factorio.core.system.DisplaySize
 import io.github.cozmicat123.factorio.core.system.LauncherLog
 import io.github.cozmicat123.factorio.core.system.Paths
 import io.github.cozmicat123.factorio.core.system.Settings
@@ -38,12 +39,10 @@ import io.github.cozmicat123.factorio.ui.kit.MATCH
 import io.github.cozmicat123.factorio.ui.kit.add
 import java.io.File
 import kotlin.concurrent.thread
-import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 /**
- * Dedicated :game process hosting MojoSDL's native SurfaceView + Option A ELF loader.
- * Runs Factorio in-process with zero proot/X11/libhybris overhead and _exit() teardown.
+ * Dedicated :game process hosting MojoSDL's native SurfaceView and the in-process ELF loader.
  */
 class GameActivity : FullScreenActivity(scaled = false) {
     private val paths by lazy { Paths(this) }
@@ -105,7 +104,6 @@ class GameActivity : FullScreenActivity(scaled = false) {
             useAstcLayer = plan.useAstcCache,
         )
 
-        // Write 2-crash boot sentinel before entering native graphics stack.
         BootSentinel.markBootStarting(paths, plan.resolvedBackend.id)
         LauncherLog.write(
             paths.launcherLog,
@@ -117,9 +115,18 @@ class GameActivity : FullScreenActivity(scaled = false) {
             LauncherLog.write(paths.launcherLog, "WARN: $warn")
         }
 
-        // Apply environment BEFORE loading MojoExec/MojoSDL.
         for ((k, v) in plan.env) {
             FactorioNative.nativeSetEnv(k, v)
+        }
+
+        val (rw, rh) = DisplaySize.scaled(this, settings.resolutionScale)
+        renderWidth = rw
+        renderHeight = rh
+        val refreshRate = if (Build.VERSION.SDK_INT >= 30) {
+            display?.refreshRate ?: 60f
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay?.refreshRate ?: 60f
         }
 
         System.loadLibrary("mojoexec")
@@ -144,35 +151,28 @@ class GameActivity : FullScreenActivity(scaled = false) {
             return
         }
 
-        // Initialize MojoSDL + JNI hooks (AAudio + SurfaceView + clipboard).
+        // Initialize MojoSDL and register every static callback field (MojoSDL invokes
+        // cursorCallback and grabListener without null checks in SDLActivity.java:157,200,206).
         SDL.initialize()
         SDL.setContext(this)
         SDL.setupJNI()
+        SDLActivity.setCursorCallback { /* cursor bitmap updated; Phase 4 draws cursor overlay */ }
+        SDLActivity.setCursorWarpCallback { _, _ -> }
+        SDLActivity.setGrabListener { /* relative mouse grab state; Phase 4 wires pointer capture */ }
         SDLActivity.setClipboard(object : SDLClipboard {
-            override fun getClipboardString(): String {
+            override fun getClipboardString(): String = runCatching {
                 val cm = getSystemService(ClipboardManager::class.java)
                 val clip = cm?.primaryClip
-                return if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this@GameActivity).toString() else ""
-            }
+                if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this@GameActivity).toString() else ""
+            }.getOrDefault("")
 
             override fun setClipboardString(text: String) {
-                val cm = getSystemService(ClipboardManager::class.java)
-                cm?.setPrimaryClip(ClipData.newPlainText("Factorio", text))
+                runCatching {
+                    val cm = getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("Factorio", text))
+                }
             }
         })
-
-        val dm = resources.displayMetrics
-        val nativeW = maxOf(dm.widthPixels, dm.heightPixels)
-        val nativeH = minOf(dm.widthPixels, dm.heightPixels)
-        val scale = settings.resolutionScale.coerceIn(50, 100) / 100f
-        renderWidth = ((nativeW * scale).roundToInt() and 1.inv()).coerceAtLeast(640)
-        renderHeight = ((nativeH * scale).roundToInt() and 1.inv()).coerceAtLeast(360)
-        val refreshRate = if (Build.VERSION.SDK_INT >= 30) {
-            display?.refreshRate ?: 60f
-        } else {
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay?.refreshRate ?: 60f
-        }
 
         val loadSavePath = intent.getStringExtra(EXTRA_LOAD_SAVE)
         val surfaceView = surfaceProvider.create(
@@ -199,7 +199,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
             },
         )
 
-        // Basic direct touch -> SDL mouse bridge for Phase 3 smoke (Phase 4 replaces with full Factorio control layer).
+        // Direct touch -> SDL mouse bridge for Phase 3 smoke (Phase 4 adds full control overlay).
         surfaceView.setOnTouchListener { view, event ->
             val vw = view.width.coerceAtLeast(1).toFloat()
             val vh = view.height.coerceAtLeast(1).toFloat()
@@ -288,7 +288,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
 
     override fun onPause() {
         super.onPause()
-        if (settings.pauseInBackground) {
+        if (gameThreadStarted && settings.pauseInBackground) {
             runCatching { SDLActivity.nativePause() }
         }
         GameService.start(this, paused = true)
@@ -296,7 +296,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
 
     override fun onResume() {
         super.onResume()
-        if (settings.pauseInBackground) {
+        if (gameThreadStarted && settings.pauseInBackground) {
             runCatching { SDLActivity.nativeResume() }
         }
         GameService.start(this, paused = false)

@@ -1,4 +1,5 @@
-// Adapted verbatim from JulioFerrero/pocket-foundry@7bb35b37, licensed under GPL-3.0.
+// Adapted from JulioFerrero/pocket-foundry@7bb35b37 (GameImport.kt), GPL-3.0.
+// Supports both standard wrapped (factorio/bin/arm64/factorio) and root-level (./bin/arm64/factorio) archives.
 package io.github.cozmicat123.factorio.core.game
 
 import android.content.Context
@@ -36,9 +37,13 @@ object GameImport {
         val staging = paths.gameStaging
         staging.deleteRecursively()
         try {
-            ProgressInputStream(Uris.open(context, uri), Uris.size(context, uri), onPercent).use { untarXz(it, staging, strip = 1) }
-            refusal(paths, staging)?.let { throw IOException(it) }
-            replace(paths, staging)
+            ProgressInputStream(Uris.open(context, uri), Uris.size(context, uri), onPercent).use {
+                untarXz(it, staging, strip = 0)
+            }
+            val root = locateGameRoot(paths, staging)
+            refusal(paths, root)?.let { throw IOException(it) }
+            replace(paths, root)
+            if (root != staging) staging.deleteRecursively()
         } catch (e: Exception) {
             staging.deleteRecursively()
             throw e
@@ -46,10 +51,22 @@ object GameImport {
         Log.i(TAG, "Imported the game in ${(System.nanoTime() - started) / 1_000_000} ms")
     }
 
+    /**
+     * Official factorio.com tarballs wrap files in a top-level factorio/ folder, while repacked
+     * tarballs may place bin/ and data/ directly at ./. Locate whichever contains bin/arm64/factorio.
+     */
+    internal fun locateGameRoot(paths: Paths, staging: File): File {
+        val binaryRel = paths.gameBinary.relativeTo(paths.game)
+        if (staging.resolve(binaryRel).isFile) return staging
+        val subdirs = staging.listFiles()?.filter { it.isDirectory }.orEmpty()
+        subdirs.firstOrNull { it.resolve(binaryRel).isFile }?.let { return it }
+        if (subdirs.size == 1) return subdirs.first()
+        return staging
+    }
+
     /** The old game is moved aside, not deleted, until the new one is in place: a failed move would lose it. */
     internal fun replace(paths: Paths, staging: File, move: (File, File) -> Boolean = File::renameTo) {
         val old = paths.gameReplaced
-        // An import stopped between the two moves left the player's game aside.
         if (old.exists() && !paths.game.exists()) move(old, paths.game)
         if (paths.game.exists()) {
             old.deleteRecursively()
@@ -62,11 +79,6 @@ object GameImport {
         old.deleteRecursively()
     }
 
-    /**
-     * Factorio's headless server has the same binary but none of the graphics, and only says so once started: its
-     * entity sprites are most of the full game's 1.4 GB, and the server has the folder with only their .lua files in
-     * it.
-     */
     fun refusal(paths: Paths, dir: File): String? {
         val binary = paths.gameBinary.relativeTo(paths.game)
         val sprites = File(paths.baseGraphics, "entity").relativeTo(paths.game)

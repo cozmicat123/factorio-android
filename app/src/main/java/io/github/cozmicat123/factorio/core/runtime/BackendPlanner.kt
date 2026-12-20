@@ -1,6 +1,7 @@
 package io.github.cozmicat123.factorio.core.runtime
 
 import io.github.cozmicat123.factorio.core.drivers.DriverCatalog.Vendor
+import io.github.cozmicat123.factorio.core.drivers.DriverProbe
 import io.github.cozmicat123.factorio.core.drivers.DriverStore
 import io.github.cozmicat123.factorio.core.system.Paths
 import io.github.cozmicat123.factorio.core.system.Settings
@@ -11,7 +12,7 @@ import java.io.File
 /**
  * Pure, testable backend selection & environment planner for Option A runtime.
  * Enforces hardware gating, Mesa 26.3 Zink rules, toggle-incompatibility rules,
- * and clean libfactorio_gl_layer.so chaining.
+ * per-driver probe results/options, and libfactorio_gl_layer.so chaining.
  */
 object BackendPlanner {
     data class DeviceProfile(
@@ -50,14 +51,17 @@ object BackendPlanner {
         val warnings: List<String>,
     )
 
+    fun defaultBackendFor(profile: DeviceProfile): BackendChoice =
+        if (profile.vendor == Vendor.ADRENO && profile.hasKgsl) BackendChoice.FREEDRENO_KGSL
+        else BackendChoice.LTW_NATIVE
+
     fun availableBackends(profile: DeviceProfile, hasCustomDriver: Boolean): List<BackendAvailability> = listOf(
-        BackendAvailability(BackendChoice.AUTO, true, "Best safe default for ${profile.vendor.label}"),
         BackendAvailability(
             BackendChoice.FREEDRENO_KGSL,
             profile.vendor == Vendor.ADRENO && profile.hasKgsl,
             if (profile.vendor != Vendor.ADRENO) "Adreno GPUs only"
             else if (!profile.hasKgsl) "/dev/kgsl-3d0 not accessible"
-            else "Native Mesa 26.3 Gallium Freedreno on KGSL",
+            else "Mesa 26.3.2 Gallium Freedreno over /dev/kgsl-3d0",
         ),
         BackendAvailability(
             BackendChoice.ZINK_CUSTOM,
@@ -65,8 +69,8 @@ object BackendPlanner {
             when {
                 !profile.hasVulkan11 -> "Requires Vulkan 1.1+"
                 profile.sdkInt < 28 -> "Requires Android 9+"
-                !hasCustomDriver -> "Import or download a custom Vulkan driver first"
-                else -> "Mesa 26.3 Zink via mojoexec custom Vulkan driver"
+                !hasCustomDriver -> "Import or download a Vulkan driver first"
+                else -> "Mesa 26.3.2 Zink with custom Vulkan driver"
             },
         ),
         BackendAvailability(
@@ -75,8 +79,8 @@ object BackendPlanner {
             when {
                 !profile.hasVulkan11 -> "Requires Vulkan 1.1+"
                 !profile.systemZinkSupported ->
-                    profile.systemZinkReason.ifBlank { "System Vulkan lacks Mesa 26.3 Zink baseline (VK_KHR_maintenance5)" }
-                else -> "Mesa 26.3 Zink on system Vulkan"
+                    profile.systemZinkReason.ifBlank { "Not probed yet or lacks Mesa 26.3 Zink baseline (VK_KHR_maintenance5)" }
+                else -> "Mesa 26.3.2 Zink on system Vulkan"
             },
         ),
         BackendAvailability(
@@ -95,16 +99,19 @@ object BackendPlanner {
         ),
     )
 
-    fun resolveAutoBackend(profile: DeviceProfile, customDriver: DriverStore.InstalledDriver?): BackendChoice {
-        if (customDriver != null && profile.hasVulkan11 && profile.sdkInt >= 28 &&
-            (customDriver.vendor == Vendor.UNKNOWN || customDriver.vendor == profile.vendor)
-        ) {
-            return BackendChoice.ZINK_CUSTOM
+    fun parseExtraOptions(raw: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (token in raw.trim().split(Regex("""\s+"""))) {
+            val eq = token.indexOf('=')
+            if (eq > 0) {
+                val k = token.substring(0, eq).trim()
+                val v = token.substring(eq + 1).trim()
+                if (k.matches(Regex("""[A-Za-z_][A-Za-z0-9_]*"""))) {
+                    out[k] = v
+                }
+            }
         }
-        if (profile.vendor == Vendor.ADRENO && profile.hasKgsl) {
-            return BackendChoice.FREEDRENO_KGSL
-        }
-        return BackendChoice.LTW_NATIVE
+        return out
     }
 
     fun plan(
@@ -120,24 +127,23 @@ object BackendPlanner {
                 (it.vendor == Vendor.UNKNOWN || it.vendor == profile.vendor)
         }
         val resolved = when (requested) {
-            BackendChoice.AUTO -> resolveAutoBackend(profile, usableCustom)
             BackendChoice.FREEDRENO_KGSL ->
                 if (profile.vendor == Vendor.ADRENO && profile.hasKgsl) BackendChoice.FREEDRENO_KGSL
                 else {
-                    warnings += "Freedreno KGSL unavailable on ${profile.vendor.label}; falling back to Patched LTW."
+                    warnings += "Freedreno KGSL unavailable on ${profile.vendor.label}; falling back to OpenGL ES (LTW)."
                     BackendChoice.LTW_NATIVE
                 }
             BackendChoice.ZINK_CUSTOM ->
                 if (usableCustom != null) BackendChoice.ZINK_CUSTOM
                 else {
-                    warnings += "No compatible custom Vulkan driver selected; falling back to auto default."
-                    resolveAutoBackend(profile, null)
+                    warnings += "No compatible custom Vulkan driver selected; falling back to default backend."
+                    defaultBackendFor(profile)
                 }
             BackendChoice.ZINK_SYSTEM ->
                 if (profile.hasVulkan11 && profile.systemZinkSupported) BackendChoice.ZINK_SYSTEM
                 else {
-                    warnings += "System Vulkan lacks Mesa 26.3 Zink requirements; falling back to safe default."
-                    resolveAutoBackend(profile, usableCustom)
+                    warnings += "System Vulkan lacks Mesa 26.3 Zink baseline; falling back to default backend."
+                    defaultBackendFor(profile)
                 }
             BackendChoice.LTW_ANGLE ->
                 if (profile.hasSystemAngle && !profile.stockGlesIsAngle) BackendChoice.LTW_ANGLE
@@ -145,16 +151,19 @@ object BackendPlanner {
             BackendChoice.LTW_NATIVE -> BackendChoice.LTW_NATIVE
         }
 
+        val activeCustom = if (resolved == BackendChoice.ZINK_CUSTOM) usableCustom else null
+        val driverKey = DriverProbe.driverKey(resolved, activeCustom?.id)
+        val probeRecord = DriverProbe.readRecord(settings, driverKey)
+
         val isLtw = resolved == BackendChoice.LTW_NATIVE || resolved == BackendChoice.LTW_ANGLE
         val isZink = resolved == BackendChoice.ZINK_CUSTOM || resolved == BackendChoice.ZINK_SYSTEM
         val isKgsl = resolved == BackendChoice.FREEDRENO_KGSL
         val useAngle = resolved == BackendChoice.LTW_ANGLE
 
-        // Native BC availability per backend (verified on 4 GPUs in Phase 2 Step 2E).
         val hasNativeBc = when {
             isKgsl -> true
-            isZink -> true // Turnip, QCOM, PanVK (BCn emu), and RADV all pass textures BC=yes
-            useAngle -> false // QCOM/Mali system ANGLE drops GL_EXT_texture_compression_s3tc
+            isZink -> true
+            useAngle -> false
             else -> profile.stockGlesHasBc
         }
 
@@ -176,7 +185,12 @@ object BackendPlanner {
         env["MESA_SHADER_CACHE_DIR"] = paths.shaderCache.absolutePath
         env["MESA_GLSL_CACHE_DIR"] = paths.shaderCache.absolutePath
         env["LIBGL_DRIVERS_PATH"] = paths.nativeLibs.absolutePath
-        env["FACTORIO_LOADER_LOG"] = if (settings.detailedLogs) "1" else "0"
+        if (settings.detailedLogs) {
+            env["FACTORIO_LOADER_LOG"] = "1"
+            env["POCKETFOUNDRY_DETAILED_LOGS"] = "1"
+        } else {
+            env["FACTORIO_LOADER_LOG"] = "0"
+        }
 
         var useBypass = !isLtw
         if (isKgsl) {
@@ -189,6 +203,12 @@ object BackendPlanner {
             env["MESA_GLSL_VERSION_OVERRIDE"] = "460"
             if (paths.libTimelineLayer.isFile) {
                 env["VK_LAYER_PATH"] = paths.vkLayers.absolutePath
+                if (probeRecord?.needsTimelines == true) {
+                    env["VK_INSTANCE_LAYERS"] = "VK_LAYER_KHRONOS_timeline_semaphore"
+                }
+            }
+            if (probeRecord != null && probeRecord.hiddenExtensions.isNotEmpty()) {
+                env["ZINK_HIDE_EXTENSIONS"] = probeRecord.hiddenExtensions.joinToString(",")
             }
         } else {
             val glesProvider = GLESProvider.getGlesProvider(useAngle)
@@ -212,7 +232,9 @@ object BackendPlanner {
             }
         }
 
-        val activeCustom = if (resolved == BackendChoice.ZINK_CUSTOM) usableCustom else null
+        // Apply per-driver custom NAME=value testing options last so user overrides take effect.
+        parseExtraOptions(settings.driverOptions(driverKey)).forEach { (k, v) -> env[k] = v }
+
         val useQgl = activeCustom != null && activeCustom.isQualcommProprietary &&
             settings.useQglConfig && paths.qglConfig.isFile
 
@@ -239,7 +261,6 @@ object BackendPlanner {
         )
     }
 
-    /** Writes Khronos timeline-semaphore layer JSON manifest pointing at our bundled .so. */
     fun writeTimelineLayerManifest(paths: Paths) {
         if (!paths.libTimelineLayer.isFile) return
         paths.vkLayers.mkdirs()

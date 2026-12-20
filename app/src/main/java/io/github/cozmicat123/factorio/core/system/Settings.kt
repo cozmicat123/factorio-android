@@ -1,11 +1,11 @@
 // Adapted from JulioFerrero/pocket-foundry@7bb35b37 (core/system/Settings.kt), GPL-3.0.
-// Hybrid of PocketFoundry gameplay/memory options + MojoLauncher native backend/driver options.
-// Zero telemetry settings.
+// Every key here maps directly to an active UI control and runtime consumer. Zero telemetry.
 package io.github.cozmicat123.factorio.core.system
 
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import org.json.JSONObject
 import kotlin.enums.enumEntries
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
@@ -13,57 +13,83 @@ import kotlin.reflect.KProperty
 class Settings(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(prefs(context))
 
-    var backend by prefs.choice(BACKEND, BackendChoice.AUTO)
-    var customDriverId by prefs.string("customDriverId", "")
-    var resolutionScale by prefs.int("resolutionScale", 100)
+    var backend by prefs.choice(BACKEND, BackendChoice.LTW_NATIVE)
+    var customDriverId by prefs.string(CUSTOM_DRIVER_ID, "")
+    var resolutionScale by prefs.int(RESOLUTION_SCALE, DisplaySize.DEFAULT_SCALE)
     var spriteQuality by prefs.choice(SPRITE_QUALITY, SpriteQuality.HIGH)
     var lightGraphics by prefs.bool(LIGHT_GRAPHICS, false)
     var lightLoading by prefs.bool(LIGHT_LOADING, false)
-    var fastStart by prefs.bool("fastStart", true)
+    var fastStart by prefs.bool(FAST_START, true)
     var astcCache by prefs.bool(ASTC_CACHE, true)
-    var useAngle by prefs.bool("useAngle", false)
-    var bigCoreAffinity by prefs.bool("bigCoreAffinity", true)
-    var freedrenoSysmem by prefs.bool("freedrenoSysmem", false)
-    var freedrenoUbwcFix by prefs.bool("freedrenoUbwcFix", false)
-    var useQglConfig by prefs.bool("useQglConfig", false)
-    var pauseInBackground by prefs.bool("pauseInBackground", true)
-    var detailedLogs by prefs.bool("detailedLogs", false)
-    var defaultsApplied by prefs.bool("defaultsApplied", false)
-    var consecutiveEarlyCrashes by prefs.int("consecutiveEarlyCrashes", 0)
-    var systemZinkCapReason by prefs.string("systemZinkCapReason", "")
-    var systemZinkCapOk by prefs.bool("systemZinkCapOk", false)
-    var systemZinkProbed by prefs.bool("systemZinkProbed", false)
+    var bigCoreAffinity by prefs.bool(BIG_CORE_AFFINITY, true)
+    var freedrenoSysmem by prefs.bool(FREEDRENO_SYSMEM, false)
+    var freedrenoUbwcFix by prefs.bool(FREEDRENO_UBWC_FIX, false)
+    var useQglConfig by prefs.bool(USE_QGL_CONFIG, false)
+    var pauseInBackground by prefs.bool(PAUSE_IN_BG, true)
+    var detailedLogs by prefs.bool(DETAILED_LOGS, false)
+    var defaultsApplied by prefs.bool(DEFAULTS_APPLIED, false)
+    var consecutiveEarlyCrashes by prefs.int(EARLY_CRASHES, 0)
+    var systemZinkCapReason by prefs.string(SYS_ZINK_REASON, "")
+    var systemZinkCapOk by prefs.bool(SYS_ZINK_OK, false)
+    var systemZinkProbed by prefs.bool(SYS_ZINK_PROBED, false)
 
-    fun applyAutoPresets(ramGb: Int, lowRam: Boolean, hasNativeBc: Boolean, onlyUnset: Boolean) = prefs.edit {
+    fun driverOptions(driverKey: String): String =
+        prefs.getString("drv_opts_$driverKey", "").orEmpty()
+
+    fun setDriverOptions(driverKey: String, value: String) = prefs.edit {
+        val clean = value.trim()
+        if (clean.isEmpty()) remove("drv_opts_$driverKey") else putString("drv_opts_$driverKey", clean)
+    }
+
+    fun driverCheckJson(driverKey: String): JSONObject? =
+        jsonOrNull(prefs.getString("drv_check_$driverKey", null))
+
+    fun setDriverCheckJson(driverKey: String, json: JSONObject?) = prefs.edit {
+        if (json == null) remove("drv_check_$driverKey") else putString("drv_check_$driverKey", json.toString())
+    }
+
+    fun applyAutoPresets(
+        ramGb: Int,
+        lowRam: Boolean,
+        hasNativeBc: Boolean,
+        defaultBackend: BackendChoice,
+        onlyUnset: Boolean,
+    ) = prefs.edit {
         fun putBool(key: String, value: Boolean) {
             if (!onlyUnset || !prefs.contains(key)) putBoolean(key, value)
         }
         fun putStr(key: String, value: String) {
             if (!onlyUnset || !prefs.contains(key)) putString(key, value)
         }
+        fun putIntVal(key: String, value: Int) {
+            if (!onlyUnset || !prefs.contains(key)) putInt(key, value)
+        }
         val tier = when {
             lowRam || ramGb <= 4 -> SpriteQuality.LOW
             ramGb <= 6 -> SpriteQuality.MEDIUM
             else -> SpriteQuality.HIGH
         }
+        putStr(BACKEND, defaultBackend.id)
+        if (!onlyUnset) putString(CUSTOM_DRIVER_ID, "")
+        putIntVal(RESOLUTION_SCALE, if (lowRam || ramGb <= 4) 65 else DisplaySize.DEFAULT_SCALE)
         putStr(SPRITE_QUALITY, tier.id)
         putBool(LIGHT_LOADING, lowRam || ramGb <= 4)
         putBool(LIGHT_GRAPHICS, lowRam || ramGb <= 4)
         putBool(ASTC_CACHE, !hasNativeBc)
-        putBoolean("defaultsApplied", true)
+        putBoolean(DEFAULTS_APPLIED, true)
     }
 
     fun resetGraphicsSafeMode() = prefs.edit {
         putString(BACKEND, BackendChoice.LTW_NATIVE.id)
-        putString("customDriverId", "")
-        putBoolean("useAngle", false)
-        putBoolean("freedrenoSysmem", false)
-        putBoolean("freedrenoUbwcFix", false)
-        putBoolean("useQglConfig", false)
+        putString(CUSTOM_DRIVER_ID, "")
+        putBoolean(FREEDRENO_SYSMEM, false)
+        putBoolean(FREEDRENO_UBWC_FIX, false)
+        putBoolean(USE_QGL_CONFIG, false)
+        putInt(RESOLUTION_SCALE, 65)
         putString(SPRITE_QUALITY, SpriteQuality.LOW.id)
         putBoolean(LIGHT_GRAPHICS, true)
         putBoolean(LIGHT_LOADING, true)
-        putInt("consecutiveEarlyCrashes", 0)
+        putInt(EARLY_CRASHES, 0)
     }
 
     interface Stored {
@@ -83,17 +109,14 @@ class Settings(private val prefs: SharedPreferences) {
     }
 
     enum class BackendChoice(override val id: String, val label: String) : Stored {
-        AUTO("auto", "Auto (recommended)"),
-        FREEDRENO_KGSL("freedreno-kgsl", "Freedreno KGSL (Mesa 26.3)"),
-        ZINK_CUSTOM("zink-custom", "Zink + Custom Vulkan Driver"),
-        ZINK_SYSTEM("zink-system", "Zink + System Vulkan"),
-        LTW_NATIVE("ltw-native", "Patched LTW (Native GLES)"),
-        LTW_ANGLE("ltw-angle", "Patched LTW (ANGLE)"),
+        FREEDRENO_KGSL("freedreno-kgsl", "Freedreno KGSL"),
+        ZINK_CUSTOM("zink-custom", "Zink (Custom Vulkan)"),
+        ZINK_SYSTEM("zink-system", "System Vulkan"),
+        LTW_NATIVE("ltw-native", "OpenGL ES (LTW)"),
+        LTW_ANGLE("ltw-angle", "OpenGL ES (ANGLE)"),
     }
 
     companion object {
-        val RESOLUTION_SCALES = listOf(100, 85, 75, 65, 50)
-
         inline fun <reified E> choiceOf(id: String?, default: E): E where E : Enum<E>, E : Stored =
             enumEntries<E>().firstOrNull { it.id == id } ?: default
 
@@ -101,10 +124,24 @@ class Settings(private val prefs: SharedPreferences) {
             context.getSharedPreferences("factorio_android", Context.MODE_PRIVATE)
 
         private const val BACKEND = "backend"
+        private const val CUSTOM_DRIVER_ID = "customDriverId"
+        private const val RESOLUTION_SCALE = "resolutionScale"
         private const val SPRITE_QUALITY = "spriteQuality"
         private const val LIGHT_GRAPHICS = "lightGraphics"
         private const val LIGHT_LOADING = "lightLoading"
+        private const val FAST_START = "fastStart"
         private const val ASTC_CACHE = "astcCache"
+        private const val BIG_CORE_AFFINITY = "bigCoreAffinity"
+        private const val FREEDRENO_SYSMEM = "freedrenoSysmem"
+        private const val FREEDRENO_UBWC_FIX = "freedrenoUbwcFix"
+        private const val USE_QGL_CONFIG = "useQglConfig"
+        private const val PAUSE_IN_BG = "pauseInBackground"
+        private const val DETAILED_LOGS = "detailedLogs"
+        private const val DEFAULTS_APPLIED = "defaultsApplied"
+        private const val EARLY_CRASHES = "consecutiveEarlyCrashes"
+        private const val SYS_ZINK_REASON = "systemZinkCapReason"
+        private const val SYS_ZINK_OK = "systemZinkCapOk"
+        private const val SYS_ZINK_PROBED = "systemZinkProbed"
     }
 }
 

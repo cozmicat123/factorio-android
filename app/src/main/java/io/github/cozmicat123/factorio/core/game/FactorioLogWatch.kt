@@ -6,9 +6,9 @@ import java.io.RandomAccessFile
 import kotlin.concurrent.thread
 
 /**
- * Lightweight 1 Hz tail watcher on Factorio's native factorio-current.log.
- * Zero stdout/stderr interception; clears the boot sentinel on "Initialised OpenGL"
- * and detects Zink DEVICE LOST / fatal crash dialogs.
+ * Lightweight tail watcher on Factorio's native factorio-current.log.
+ * Ignores stale content from a prior run until Factorio rotates/rewrites the file,
+ * clears the boot sentinel on "Initialised OpenGL", and detects Zink DEVICE LOST.
  */
 class FactorioLogWatch(
     private val logFile: File,
@@ -17,12 +17,23 @@ class FactorioLogWatch(
 ) {
     @Volatile private var running = false
     @Volatile private var readyFired = false
+    private var startedTracking = false
+    private var initialLength = -1L
+    private var initialModified = -1L
     private var readOffset = 0L
     private var tail = ""
 
     fun start() {
         if (running) return
         running = true
+        if (logFile.isFile) {
+            initialLength = logFile.length()
+            initialModified = logFile.lastModified()
+            startedTracking = false
+        } else {
+            startedTracking = true
+            readOffset = 0L
+        }
         thread(name = "fa-log-watch", isDaemon = true) {
             while (running) {
                 val chunk = readAppended()
@@ -35,7 +46,7 @@ class FactorioLogWatch(
                     }
                     if (DEVICE_LOST in text) {
                         running = false
-                        onFatalSignal("Zink reported VK_ERROR_DEVICE_LOST — stopped cleanly to prevent RAM runaway.")
+                        onFatalSignal("Zink reported VK_ERROR_DEVICE_LOST.")
                         return@thread
                     }
                 }
@@ -54,6 +65,16 @@ class FactorioLogWatch(
 
     private fun readAppended(): String? = runCatching {
         if (!logFile.isFile) return null
+        val curLen = logFile.length()
+        val curMod = logFile.lastModified()
+        if (!startedTracking) {
+            if (curLen < initialLength || curMod != initialModified) {
+                startedTracking = true
+                readOffset = 0L
+            } else {
+                return null
+            }
+        }
         RandomAccessFile(logFile, "r").use { raf ->
             val len = raf.length()
             if (len < readOffset) readOffset = 0L
