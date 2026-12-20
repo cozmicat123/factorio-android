@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -38,7 +39,8 @@ class GameService : Service() {
             }
         }
         val paused = intent?.getBooleanExtra(EXTRA_PAUSED, false) == true
-        ServiceCompat.startForeground(this, ID, notification(paused), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        val fgType = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, ID, notification(paused), fgType)
         return START_NOT_STICKY
     }
 

@@ -146,7 +146,15 @@ jobs:
       - name: Run JUnit tests, Android Lint, Debug & R8 Release APK builds
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+          if ! ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease; then
+            for rpt in app/build/reports/lint-results-debug.txt app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt; do
+              if [ -f "${rpt}" ]; then
+                echo "=== FULL LINT REPORT (${rpt}) ==="
+                cat "${rpt}"
+              fi
+            done
+            exit 1
+          fi
 
       - name: Verify 16 KB zipalign & manifest invariants (no android:isGame)
         run: |

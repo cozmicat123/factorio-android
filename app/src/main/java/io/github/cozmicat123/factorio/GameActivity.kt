@@ -167,7 +167,12 @@ class GameActivity : FullScreenActivity(scaled = false) {
         val scale = settings.resolutionScale.coerceIn(50, 100) / 100f
         renderWidth = ((nativeW * scale).roundToInt() and 1.inv()).coerceAtLeast(640)
         renderHeight = ((nativeH * scale).roundToInt() and 1.inv()).coerceAtLeast(360)
-        val refreshRate = display?.refreshRate ?: 60f
+        val refreshRate = if (Build.VERSION.SDK_INT >= 30) {
+            display?.refreshRate ?: 60f
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay?.refreshRate ?: 60f
+        }
 
         val loadSavePath = intent.getStringExtra(EXTRA_LOAD_SAVE)
         val surfaceView = surfaceProvider.create(
