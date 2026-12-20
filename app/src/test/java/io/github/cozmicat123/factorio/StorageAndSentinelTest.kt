@@ -139,4 +139,24 @@ class StorageAndSentinelTest {
         assertFalse(BootSentinel.checkAfterGameExit(paths, settings))
         assertEquals(0, settings.consecutiveEarlyCrashes)
     }
+
+    @Test
+    fun switchingFromLtwToVulkanRestoresTextureStreamingAndMaxTextureSize() {
+        val paths = Paths(temp.newFolder("files4"), temp.newFolder("cache4"), temp.newFolder("libs4"))
+        paths.ensureRuntimeDirs()
+        val settings = Settings(FakePrefs())
+        val gamePrefs = FakePrefs()
+
+        FactorioConfig.write(gamePrefs, settings, paths, "ltw-native", useGlesRoute = true, hasNativeBc = false, useAstcLayer = true, useLowLayer = false)
+        val ltwIni = paths.config.readText()
+        assertTrue("max-texture-size=8192" in ltwIni)
+        assertTrue("texture-streaming=false" in ltwIni)
+
+        val comp = FactorioConfig.write(gamePrefs, settings, paths, "freedreno-kgsl", useGlesRoute = false, hasNativeBc = true, useAstcLayer = false, useLowLayer = false, useGpuCompression = true)
+        assertEquals(Compression.GPU, comp)
+        val vkIni = paths.config.readText()
+        assertTrue("max-texture-size=0" in vkIni)
+        assertTrue("texture-streaming=true" in vkIni)
+        assertTrue("gpu-accelerated-compression=true" in vkIni)
+    }
 }

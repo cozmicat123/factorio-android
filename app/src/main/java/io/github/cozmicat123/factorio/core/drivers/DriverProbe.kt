@@ -149,16 +149,8 @@ object DriverProbe {
     private const val SPEED_GAME_SHARE = 0.28
     private const val SPEED_ENOUGH = 0.5
 
-    /**
-     * Fits measured speedtest samples to a linear pixel-cost model (adapted from PocketFoundry
-     * SpeedTest.kt) and picks the finest scale <= DEFAULT_SCALE meeting the 30+ FPS gameplay floor.
-     */
-    fun fitResolution(
-        measured: List<SpeedSample>,
-        nativeW: Int,
-        nativeH: Int,
-        targetFps: Int = 60,
-    ): Pair<Int, Boolean>? {
+    /** Predicts frame time (ms/frame) at targetW x targetH from measured speedtest samples. */
+    fun predictedMsAt(measured: List<SpeedSample>, targetW: Int, targetH: Int): Double? {
         val valid = measured.filter { it.frames > 0 && it.elapsedMs > 0.0 && it.width > 0 && it.height > 0 }
         if (valid.isEmpty()) return null
         val fine = valid.maxBy { it.width.toLong() * it.height }
@@ -171,16 +163,32 @@ object DriverProbe {
             ((fine.msPerFrame - coarse.msPerFrame) / ((finePx - coarsePx) / 1e6)).coerceAtLeast(0.0)
         }
         val fixedMs = if (finePx == coarsePx) 0.0 else (fine.msPerFrame - perMpx * finePx / 1e6).coerceAtLeast(0.0)
+        val ms = fixedMs + perMpx * (targetW.toLong() * targetH) / 1e6
+        return ms.takeIf { it > 0.0 }
+    }
+
+    /**
+     * Fits measured speedtest samples to a linear pixel-cost model (adapted from PocketFoundry
+     * SpeedTest.kt) and picks the finest scale <= DEFAULT_SCALE meeting the 30+ FPS gameplay floor.
+     */
+    fun fitResolution(
+        measured: List<SpeedSample>,
+        nativeW: Int,
+        nativeH: Int,
+        targetFps: Int = 60,
+    ): Pair<Int, Boolean>? {
         val target = targetFps * SPEED_ENOUGH / SPEED_GAME_SHARE
         val scales = DisplaySize.SCALES.filter { it <= DisplaySize.DEFAULT_SCALE }
+        var hasModel = false
         for (scale in scales) {
             val (w, h) = DisplaySize.scaled(nativeW, nativeH, scale)
-            val ms = fixedMs + perMpx * (w.toLong() * h) / 1e6
-            if (ms > 0.0 && 1000.0 / ms >= target) {
+            val ms = predictedMsAt(measured, w, h) ?: continue
+            hasModel = true
+            if (1000.0 / ms >= target) {
                 return scale to false
             }
         }
-        return scales.last() to true
+        return if (hasModel) scales.last() to true else null
     }
 
     /** Recommends backend + graphics settings using saved DriverProbe checks when available. */
@@ -210,12 +218,10 @@ object DriverProbe {
             candidates += BackendChoice.LTW_NATIVE to ""
         }
 
+        val (refW, refH) = DisplaySize.scaled(nativeW, nativeH, DisplaySize.DEFAULT_SCALE)
         val scored = candidates.map { (choice, customId) ->
             val rec = readRecord(settings, driverKey(choice, customId.ifBlank { null }))
-            val bestMs = rec?.takeIf { it.passed }?.speed
-                ?.filter { it.frames > 0 && it.elapsedMs > 0.0 }
-                ?.maxByOrNull { it.width.toLong() * it.height }
-                ?.msPerFrame
+            val bestMs = rec?.takeIf { it.passed }?.let { predictedMsAt(it.speed, refW, refH) }
             Triple(choice to customId, rec, bestMs)
         }
 
@@ -236,7 +242,6 @@ object DriverProbe {
         val (choice, customId) = chosen.first
         val hasNativeBc = when (choice) {
             BackendChoice.FREEDRENO_KGSL, BackendChoice.ZINK_CUSTOM, BackendChoice.ZINK_SYSTEM -> true
-            BackendChoice.LTW_ANGLE -> false
             BackendChoice.LTW_NATIVE -> profile.stockGlesHasBc
         }
         val small = lowRam || ramGb <= 4
@@ -306,15 +311,13 @@ object DriverProbe {
             renderer = rendererStr,
             hasKgsl = File("/dev/kgsl-3d0").canRead(),
             hasVulkan11 = Gpu.hasVulkan(context),
-            hasSystemAngle = GLESProvider.hasSystemAngle(),
-            stockGlesIsAngle = rendererStr.startsWith("ANGLE ("),
             stockGlesHasBc = "BC" in Gpu.textureFormats,
             systemZinkSupported = settings.systemZinkProbed && settings.systemZinkCapOk,
             systemZinkReason = settings.systemZinkCapReason,
             sdkInt = Build.VERSION.SDK_INT,
         )
 
-        val isLtw = choice == BackendChoice.LTW_NATIVE || choice == BackendChoice.LTW_ANGLE
+        val isLtw = choice == BackendChoice.LTW_NATIVE
         val isZink = choice == BackendChoice.ZINK_SYSTEM || choice == BackendChoice.ZINK_CUSTOM
         val isKgsl = choice == BackendChoice.FREEDRENO_KGSL
 
@@ -340,7 +343,7 @@ object DriverProbe {
                 }
             }
         } else {
-            val glesProvider = GLESProvider.getGlesProvider(choice == BackendChoice.LTW_ANGLE)
+            val glesProvider = GLESProvider.nativeProvider()
             glesProvider.setEnvironment(env)
             useBypass = glesProvider.requiresNamespace()
             env["LIBGL_NOERROR"] = "1"
@@ -424,7 +427,7 @@ object DriverProbe {
         val memTotal = memMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val memAvail = memMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
         val rendererLine = drawOutput.lines()
-            .firstOrNull { it.startsWith("drivercheck: ") && "memory" !in it && "picture" !in it && "zink" !in it && "no S3TC" !in it }
+            .firstOrNull { it.startsWith("drivercheck: ") && "memory" !in it && "picture" !in it && "zink" !in it && "no S3TC" !in it && "no RGTC" !in it }
             ?.removePrefix("drivercheck: ")?.trim().orEmpty()
 
         if (!drawPassed || fault.isNotEmpty()) {
@@ -466,9 +469,9 @@ object DriverProbe {
             }
         }
 
-        // 4. Native speed test at full (default scale) and half resolution
+        // 4. Native speed test at canonical default scale and half resolution (apples-to-apples across drivers)
         onStep("Running speed test", 0.75f)
-        val (fullW, fullH) = DisplaySize.scaled(context, settings.resolutionScale)
+        val (fullW, fullH) = DisplaySize.scaled(context, DisplaySize.DEFAULT_SCALE)
         val (halfW, halfH) = DisplaySize.scaled(fullW, fullH, 50)
         val speedEnv = HashMap(env)
         speedEnv["vblank_mode"] = "0"

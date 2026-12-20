@@ -21,7 +21,6 @@ import io.github.cozmicat123.factorio.core.game.GameImport
 import io.github.cozmicat123.factorio.core.runtime.BackendPlanner
 import io.github.cozmicat123.factorio.core.runtime.BootSentinel
 import io.github.cozmicat123.factorio.core.runtime.FactorioNative
-import io.github.cozmicat123.factorio.core.runtime.GLESProvider
 import io.github.cozmicat123.factorio.core.saves.Saves
 import io.github.cozmicat123.factorio.core.system.LauncherLog
 import io.github.cozmicat123.factorio.core.system.Paths
@@ -169,8 +168,6 @@ class LauncherActivity : FullScreenActivity() {
             renderer = renderer,
             hasKgsl = File("/dev/kgsl-3d0").canRead(),
             hasVulkan11 = Gpu.hasVulkan(this),
-            hasSystemAngle = GLESProvider.hasSystemAngle(),
-            stockGlesIsAngle = renderer.startsWith("ANGLE ("),
             stockGlesHasBc = "BC" in Gpu.textureFormats,
             systemZinkSupported = settings.systemZinkProbed && settings.systemZinkCapOk,
             systemZinkReason = settings.systemZinkCapReason,

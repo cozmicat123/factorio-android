@@ -68,7 +68,7 @@ class FactorioLogWatch(
         val curLen = logFile.length()
         val curMod = logFile.lastModified()
         if (!startedTracking) {
-            if (curLen < initialLength || curMod != initialModified) {
+            if (curLen != initialLength || curMod != initialModified) {
                 startedTracking = true
                 readOffset = 0L
             } else {

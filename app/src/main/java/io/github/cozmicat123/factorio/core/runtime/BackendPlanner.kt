@@ -20,8 +20,6 @@ object BackendPlanner {
         val renderer: String,
         val hasKgsl: Boolean,
         val hasVulkan11: Boolean,
-        val hasSystemAngle: Boolean,
-        val stockGlesIsAngle: Boolean,
         val stockGlesHasBc: Boolean,
         val systemZinkSupported: Boolean,
         val systemZinkReason: String,
@@ -46,6 +44,7 @@ object BackendPlanner {
         val useAstcCache: Boolean,
         val useLowSprites: Boolean,
         val hasNativeBc: Boolean,
+        val useGpuCompression: Boolean,
         val cacheMakerId: String,
         val env: Map<String, String>,
         val warnings: List<String>,
@@ -87,15 +86,6 @@ object BackendPlanner {
             BackendChoice.LTW_NATIVE,
             true,
             "LTW OpenGL-to-GLES 3 wrapper",
-        ),
-        BackendAvailability(
-            BackendChoice.LTW_ANGLE,
-            profile.hasSystemAngle && !profile.stockGlesIsAngle,
-            when {
-                profile.stockGlesIsAngle -> "System GLES already runs on ANGLE"
-                !profile.hasSystemAngle -> "System ANGLE library not present on this ROM"
-                else -> "LTW over /system/lib64 ANGLE"
-            },
         ),
     )
 
@@ -145,9 +135,6 @@ object BackendPlanner {
                     warnings += "System Vulkan lacks Mesa 26.3 Zink baseline; falling back to default backend."
                     defaultBackendFor(profile)
                 }
-            BackendChoice.LTW_ANGLE ->
-                if (profile.hasSystemAngle && !profile.stockGlesIsAngle) BackendChoice.LTW_ANGLE
-                else BackendChoice.LTW_NATIVE
             BackendChoice.LTW_NATIVE -> BackendChoice.LTW_NATIVE
         }
 
@@ -155,15 +142,13 @@ object BackendPlanner {
         val driverKey = DriverProbe.driverKey(resolved, activeCustom?.id)
         val probeRecord = DriverProbe.readRecord(settings, driverKey)
 
-        val isLtw = resolved == BackendChoice.LTW_NATIVE || resolved == BackendChoice.LTW_ANGLE
+        val isLtw = resolved == BackendChoice.LTW_NATIVE
         val isZink = resolved == BackendChoice.ZINK_CUSTOM || resolved == BackendChoice.ZINK_SYSTEM
         val isKgsl = resolved == BackendChoice.FREEDRENO_KGSL
-        val useAngle = resolved == BackendChoice.LTW_ANGLE
 
         val hasNativeBc = when {
             isKgsl -> true
             isZink -> true
-            useAngle -> false
             else -> profile.stockGlesHasBc
         }
 
@@ -171,6 +156,8 @@ object BackendPlanner {
         // gl_layer.c only halves BC1-BC5; SpriteQuality.LOW still uses Factorio's normal-res sprites.
         val useAstcCache = !hasNativeBc && settings.astcCache
         val useLowSprites = hasNativeBc && settings.spriteQuality == SpriteQuality.LOW
+        // GPU texture compression is enabled only on verified Adreno desktop-GL drivers (never Mali/PanVK or Xclipse).
+        val useGpuCompression = canUseGpuCompression(profile, resolved, probeRecord, useLowSprites, useAstcCache)
         val useGlLayer = useLowSprites || useAstcCache || isLtw
 
         val baseEglPath = if (isLtw) paths.libLtw.absolutePath else paths.libEglMesa.absolutePath
@@ -214,7 +201,7 @@ object BackendPlanner {
                 env["ZINK_HIDE_EXTENSIONS"] = probeRecord.hiddenExtensions.joinToString(",")
             }
         } else {
-            val glesProvider = GLESProvider.getGlesProvider(useAngle)
+            val glesProvider = GLESProvider.nativeProvider()
             glesProvider.setEnvironment(env)
             useBypass = glesProvider.requiresNamespace()
             env["LIBGL_NOERROR"] = "1"
@@ -258,11 +245,26 @@ object BackendPlanner {
             useAstcCache = useAstcCache,
             useLowSprites = useLowSprites,
             hasNativeBc = hasNativeBc,
+            useGpuCompression = useGpuCompression,
             cacheMakerId = cacheMaker,
             env = env,
             warnings = warnings,
         )
     }
+
+    fun canUseGpuCompression(
+        profile: DeviceProfile,
+        backend: BackendChoice,
+        probeRecord: DriverProbe.Record?,
+        useLowSprites: Boolean,
+        useAstcCache: Boolean,
+    ): Boolean = profile.vendor == Vendor.ADRENO &&
+        (backend == BackendChoice.FREEDRENO_KGSL || backend == BackendChoice.ZINK_CUSTOM || backend == BackendChoice.ZINK_SYSTEM) &&
+        !useLowSprites &&
+        !useAstcCache &&
+        probeRecord?.passed == true &&
+        probeRecord.atlasesOk == true &&
+        probeRecord.atlasesCopies == true
 
     fun writeTimelineLayerManifest(paths: Paths) {
         if (!paths.libTimelineLayer.isFile) return

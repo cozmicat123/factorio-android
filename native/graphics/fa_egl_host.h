@@ -77,7 +77,8 @@ static void *must_alloc(size_t size) {
     X(glReadPixels) X(glFlush) X(glFinish)
 
 #define FA_GL_OPTIONAL(X) \
-    X(glClearDepth) X(glGetTexLevelParameteriv) X(glGetCompressedTexImage) X(glCopyImageSubData)
+    X(glClearDepth) X(glGetTexLevelParameteriv) X(glGetCompressedTexImage) X(glCopyImageSubData) \
+    X(glBlitFramebuffer) X(glFenceSync) X(glClientWaitSync) X(glDeleteSync)
 
 #define FA_TYPE_GL(name) typedef __typeof__(name) *fa_pfn_##name;
 #define FA_DECL_GL(name) static fa_pfn_##name p_##name;
@@ -154,6 +155,10 @@ FA_GL_OPTIONAL(FA_DECL_GL)
 #define glGetTexLevelParameteriv p_glGetTexLevelParameteriv
 #define glGetCompressedTexImage p_glGetCompressedTexImage
 #define glCopyImageSubData p_glCopyImageSubData
+#define glBlitFramebuffer p_glBlitFramebuffer
+#define glFenceSync p_glFenceSync
+#define glClientWaitSync p_glClientWaitSync
+#define glDeleteSync p_glDeleteSync
 
 typedef struct {
     void *egl_lib;

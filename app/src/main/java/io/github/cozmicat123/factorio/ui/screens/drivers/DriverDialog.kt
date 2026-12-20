@@ -301,20 +301,6 @@ class DriverDialog(private val launcher: LauncherActivity) {
             libraryName = "libltw.so",
         )
 
-        val ltwAngle = avail.getValue(BackendChoice.LTW_ANGLE)
-        if (profile.hasSystemAngle && !profile.stockGlesIsAngle) {
-            forAnyGpu += Entry.BuiltIn(
-                choice = BackendChoice.LTW_ANGLE,
-                name = "Phone's OpenGL ES (ANGLE)",
-                subline = "LTW · ANGLE",
-                forGpuOnly = false,
-                available = ltwAngle.available,
-                unavailableReason = ltwAngle.reason,
-                about = "LTW OpenGL-to-GLES 3 wrapper routed through /system/lib64 ANGLE.",
-                libraryName = "libltw.so",
-            )
-        }
-
         fun addSection(headingText: String, items: List<Entry>) {
             if (items.isEmpty()) return
             list.addHeading(headingText)
@@ -395,7 +381,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
                 }
                 if (rec != null && rec.vulkanFormats.isNotEmpty()) fact("Formats", rec.vulkanFormats)
                 if (inUse) fact("Resolution", activeResolution())
-                fact("Textures", textureModeSummary(entry.choice, profile))
+                fact("Textures", textureModeSummary(entry.choice, profile, rec))
                 val drvSettings = perDriverSettingsSummary(entry)
                 if (drvSettings != null) fact("Settings", drvSettings)
                 key?.let { settings.driverOptions(it) }?.takeIf { it.isNotEmpty() }?.let { fact("Options", it) }
@@ -408,7 +394,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
                 }
                 if (rec != null && rec.vulkanFormats.isNotEmpty()) fact("Formats", rec.vulkanFormats)
                 if (inUse) fact("Resolution", activeResolution())
-                fact("Textures", textureModeSummary(BackendChoice.ZINK_CUSTOM, profile))
+                fact("Textures", textureModeSummary(BackendChoice.ZINK_CUSTOM, profile, rec))
                 val drvSettings = perDriverSettingsSummary(entry)
                 if (drvSettings != null) fact("Settings", drvSettings)
                 key?.let { settings.driverOptions(it) }?.takeIf { it.isNotEmpty() }?.let { fact("Options", it) }
@@ -475,9 +461,8 @@ class DriverDialog(private val launcher: LauncherActivity) {
                         showRunning(entry, isEntryActive(entry))
                     }
                 }
-                BackendChoice.LTW_NATIVE, BackendChoice.LTW_ANGLE -> {
-                    val hasBc = entry.choice == BackendChoice.LTW_NATIVE && launcher.deviceProfile().stockGlesHasBc
-                    if (!hasBc) {
+                BackendChoice.LTW_NATIVE -> {
+                    if (!launcher.deviceProfile().stockGlesHasBc) {
                         addDriverCheck("ASTC 4x4 texture cache", "Compress RGBA sprite atlases to ASTC 4x4 on disk.", settings.astcCache) {
                             settings.astcCache = it
                             showRunning(entry, isEntryActive(entry))
@@ -525,7 +510,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
                     settings.freedrenoSysmem = false
                     settings.freedrenoUbwcFix = false
                 }
-                BackendChoice.LTW_NATIVE, BackendChoice.LTW_ANGLE -> {
+                BackendChoice.LTW_NATIVE -> {
                     settings.astcCache = !launcher.deviceProfile().stockGlesHasBc
                 }
                 else -> {}
@@ -546,17 +531,24 @@ class DriverDialog(private val launcher: LauncherActivity) {
         return withNote("$w × $h", "· $note", Factorio.FAINT, 13, gap = " ")
     }
 
-    private fun textureModeSummary(choice: BackendChoice, profile: BackendPlanner.DeviceProfile): String {
+    private fun textureModeSummary(
+        choice: BackendChoice,
+        profile: BackendPlanner.DeviceProfile,
+        rec: DriverProbe.Record?,
+    ): String {
         val hasBc = when (choice) {
             BackendChoice.FREEDRENO_KGSL, BackendChoice.ZINK_CUSTOM, BackendChoice.ZINK_SYSTEM -> true
-            BackendChoice.LTW_ANGLE -> false
             BackendChoice.LTW_NATIVE -> profile.stockGlesHasBc
         }
+        val low = hasBc && settings.spriteQuality == SpriteQuality.LOW
+        val astc = !hasBc && settings.astcCache
+        val gpuComp = BackendPlanner.canUseGpuCompression(profile, choice, rec, low, astc)
         return when {
-            hasBc && settings.spriteQuality == SpriteQuality.LOW -> "Low sprites (half-size BC)"
+            low -> "Low sprites (half-size BC)"
+            hasBc && gpuComp -> "Compressed (BC / GPU)"
             hasBc -> "Compressed (BC / CPU)"
-            settings.astcCache && settings.spriteQuality == SpriteQuality.LOW -> "Normal sprites · ASTC 4x4 cache"
-            settings.astcCache -> "ASTC 4x4 cache"
+            astc && settings.spriteQuality == SpriteQuality.LOW -> "Normal sprites · ASTC 4x4 cache"
+            astc -> "ASTC 4x4 cache"
             else -> "Uncompressed"
         }
     }
@@ -567,9 +559,9 @@ class DriverDialog(private val launcher: LauncherActivity) {
                 "Sysmem".takeIf { settings.freedrenoSysmem },
                 "A740 UBWC".takeIf { settings.freedrenoUbwcFix },
             ).joinToString(", ").ifEmpty { "Default" }
-            BackendChoice.LTW_NATIVE, BackendChoice.LTW_ANGLE -> {
-                val hasBc = entry.choice == BackendChoice.LTW_NATIVE && launcher.deviceProfile().stockGlesHasBc
-                if (hasBc) null else if (settings.astcCache) "ASTC 4x4 cache" else "Default"
+            BackendChoice.LTW_NATIVE -> {
+                if (launcher.deviceProfile().stockGlesHasBc) null
+                else if (settings.astcCache) "ASTC 4x4 cache" else "Default"
             }
             else -> null
         }

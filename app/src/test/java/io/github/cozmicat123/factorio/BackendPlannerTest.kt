@@ -33,8 +33,6 @@ class BackendPlannerTest {
             renderer = "Adreno (TM) 750",
             hasKgsl = true,
             hasVulkan11 = true,
-            hasSystemAngle = true,
-            stockGlesIsAngle = false,
             stockGlesHasBc = true,
             systemZinkSupported = false,
             systemZinkReason = "Missing VK_KHR_maintenance5",
@@ -61,8 +59,6 @@ class BackendPlannerTest {
             renderer = "Mali-G615 MC6",
             hasKgsl = false,
             hasVulkan11 = true,
-            hasSystemAngle = true,
-            stockGlesIsAngle = false,
             stockGlesHasBc = false,
             systemZinkSupported = false,
             systemZinkReason = "Missing VK_KHR_maintenance5",
@@ -89,23 +85,25 @@ class BackendPlannerTest {
     }
 
     @Test
-    fun xclipseHidesRedundantAngleToggle() {
+    fun xclipseGatesAdrenoAndSystemVulkanAndMigratesLegacyAnglePref() {
         val profile = DeviceProfile(
             vendor = Vendor.XCLIPSE,
             renderer = "ANGLE ((Samsung Xclipse 920) on Vulkan 1.3.279)",
             hasKgsl = false,
             hasVulkan11 = true,
-            hasSystemAngle = true,
-            stockGlesIsAngle = true,
             stockGlesHasBc = false,
             systemZinkSupported = false,
             systemZinkReason = "Missing VK_KHR_maintenance5",
             sdkInt = 36,
         )
         val avail = BackendPlanner.availableBackends(profile, hasCustomDriver = false)
-        assertFalse(avail.first { it.choice == BackendChoice.LTW_ANGLE }.available)
         assertFalse(avail.first { it.choice == BackendChoice.FREEDRENO_KGSL }.available)
         assertFalse(avail.first { it.choice == BackendChoice.ZINK_SYSTEM }.available)
+        assertTrue(avail.first { it.choice == BackendChoice.LTW_NATIVE }.available)
+
+        val prefs = FakePrefs()
+        prefs.edit().putString("backend", "ltw-angle").commit()
+        assertEquals(BackendChoice.LTW_NATIVE, Settings(prefs).backend)
     }
 
     @Test
@@ -181,8 +179,6 @@ class BackendPlannerTest {
             renderer = "Mali-G57 MC2",
             hasKgsl = false,
             hasVulkan11 = true,
-            hasSystemAngle = false,
-            stockGlesIsAngle = false,
             stockGlesHasBc = false,
             systemZinkSupported = false,
             systemZinkReason = "Missing VK_KHR_maintenance5",
@@ -243,8 +239,6 @@ class BackendPlannerTest {
             renderer = "Adreno (TM) 750",
             hasKgsl = true,
             hasVulkan11 = true,
-            hasSystemAngle = true,
-            stockGlesIsAngle = false,
             stockGlesHasBc = true,
             systemZinkSupported = false,
             systemZinkReason = "",
@@ -267,5 +261,64 @@ class BackendPlannerTest {
         assertEquals(75, rec.resolutionScale)
         assertFalse(rec.lightGraphics)
         assertTrue(rec.fromSpeedTest)
+    }
+
+    @Test
+    fun turnipIsNeverMisclassifiedAsQualcommProprietaryAndCrossResRecommendNormalizes() {
+        val p = paths()
+        val turnip = DriverStore.InstalledDriver(
+            id = "t1", name = "Turnip v27.0.0", libraryName = "vulkan.adreno.so",
+            vendor = Vendor.ADRENO, dir = File(p.drivers, "t1"),
+            sourceFile = "Turnip-v27.0.0-Banners-AIO.zip", version = "27",
+            sourceId = "banners-turnip-aio", metaVendor = "Mesa",
+        )
+        val qcom = DriverStore.InstalledDriver(
+            id = "q1", name = "Qualcomm 886.6", libraryName = "vulkan.adreno.so",
+            vendor = Vendor.ADRENO, dir = File(p.drivers, "q1"),
+            sourceFile = "qcom-886.6.zip", version = "886.6",
+            metaVendor = "Qualcomm",
+        )
+        assertFalse(turnip.isQualcommProprietary)
+        assertTrue(qcom.isQualcommProprietary)
+
+        val profile = DeviceProfile(
+            vendor = Vendor.ADRENO,
+            renderer = "Adreno (TM) 750",
+            hasKgsl = true,
+            hasVulkan11 = true,
+            stockGlesHasBc = true,
+            systemZinkSupported = false,
+            systemZinkReason = "",
+            sdkInt = 37,
+        )
+        val settings = Settings(FakePrefs())
+        settings.setDriverCheckJson(
+            "freedreno-kgsl",
+            DriverProbe.Record(
+                passed = true, atlasesOk = true, atlasesCopies = true,
+                speed = listOf(DriverProbe.SpeedSample(3168, 1440, 375, 1500.0)),
+            ).toJson(),
+        )
+        settings.setDriverCheckJson(
+            "custom:t1",
+            DriverProbe.Record(
+                passed = true, atlasesOk = true, atlasesCopies = true,
+                speed = listOf(DriverProbe.SpeedSample(1584, 720, 600, 1500.0)),
+            ).toJson(),
+        )
+        val rec = DriverProbe.recommend(profile, settings, listOf(turnip), ramGb = 16, lowRam = false, nativeW = 3168, nativeH = 1440)
+        assertEquals(BackendChoice.FREEDRENO_KGSL, rec.backend)
+
+        settings.backend = BackendChoice.FREEDRENO_KGSL
+        val adrenoPlan = BackendPlanner.plan(profile, settings, p, null)
+        assertTrue(adrenoPlan.useGpuCompression)
+
+        val maliProfile = profile.copy(vendor = Vendor.MALI, renderer = "Mali-G57 MC2", hasKgsl = false, stockGlesHasBc = false)
+        val panvk = DriverStore.InstalledDriver("p1", "PanVK", "libvulkan_panfrost.so", Vendor.MALI, File(p.drivers, "p1"), "panvk.zip", "1.7", metaVendor = "Mesa")
+        settings.setDriverCheckJson("custom:p1", DriverProbe.Record(passed = true, atlasesOk = true, atlasesCopies = true).toJson())
+        settings.backend = BackendChoice.ZINK_CUSTOM
+        settings.customDriverId = "p1"
+        val maliPlan = BackendPlanner.plan(maliProfile, settings, p, panvk)
+        assertFalse(maliPlan.useGpuCompression)
     }
 }

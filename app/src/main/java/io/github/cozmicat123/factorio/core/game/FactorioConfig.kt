@@ -21,6 +21,7 @@ object FactorioConfig {
     private const val LOW_VRAM_APPLIED = "lowVramApplied"
     private const val UNCOMPRESSED_APPLIED = "uncompressedApplied"
     private const val LIGHT_LOADING_APPLIED = "lightLoadingApplied"
+    private const val NO_GPU_MEMORY_APPLIED = "noGpuMemoryApplied"
     private const val ATLAS_CACHE_MAKER = "atlasCacheMaker"
 
     enum class Compression { GPU, CPU, ASTC, NONE }
@@ -34,10 +35,12 @@ object FactorioConfig {
         hasNativeBc: Boolean,
         useAstcLayer: Boolean,
         useLowLayer: Boolean = settings.spriteQuality == SpriteQuality.LOW && hasNativeBc && !useAstcLayer,
+        useGpuCompression: Boolean = false,
     ): Compression {
         val low = useLowLayer
         val baseCompression = when {
             useAstcLayer -> Compression.ASTC
+            useGpuCompression && hasNativeBc -> Compression.GPU
             hasNativeBc -> Compression.CPU
             else -> Compression.NONE
         }
@@ -63,6 +66,7 @@ object FactorioConfig {
             effects = effects(light, prefs.getBoolean(LIGHT_APPLIED, false)),
             atlasCache = atlasCache,
             noGpuMemory = useGlesRoute,
+            noGpuMemoryApplied = prefs.getBoolean(NO_GPU_MEMORY_APPLIED, false),
             lowVram = !prefs.getBoolean(LOW_VRAM_APPLIED, false),
             lightLoading = settings.lightLoading,
             lightLoadingApplied = prefs.getBoolean(LIGHT_LOADING_APPLIED, false),
@@ -74,6 +78,7 @@ object FactorioConfig {
             putBoolean(UNCOMPRESSED_APPLIED, uncompressed)
             putBoolean(LOW_VRAM_APPLIED, true)
             putBoolean(LIGHT_LOADING_APPLIED, settings.lightLoading)
+            putBoolean(NO_GPU_MEMORY_APPLIED, useGlesRoute)
         }
         return compression
     }
@@ -113,6 +118,7 @@ object FactorioConfig {
         effects: Boolean?,
         atlasCache: Boolean,
         noGpuMemory: Boolean = false,
+        noGpuMemoryApplied: Boolean = false,
         lowVram: Boolean = false,
         lightLoading: Boolean = false,
         lightLoadingApplied: Boolean = false,
@@ -136,6 +142,9 @@ object FactorioConfig {
         if (noGpuMemory) {
             config = setIni(config, "graphics", "max-texture-size", "8192")
             config = setIni(config, "graphics", "texture-streaming", "false")
+        } else if (noGpuMemoryApplied) {
+            config = setIni(config, "graphics", "max-texture-size", "0")
+            config = setIni(config, "graphics", "texture-streaming", "true")
         }
         if (lightLoading) {
             config = setIni(config, "graphics", "max-texture-size", "4096")

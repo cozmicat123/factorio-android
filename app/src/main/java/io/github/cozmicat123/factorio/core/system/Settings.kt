@@ -113,7 +113,6 @@ class Settings(private val prefs: SharedPreferences) {
         ZINK_CUSTOM("zink-custom", "Zink (Custom Vulkan)"),
         ZINK_SYSTEM("zink-system", "System Vulkan"),
         LTW_NATIVE("ltw-native", "OpenGL ES (LTW)"),
-        LTW_ANGLE("ltw-angle", "OpenGL ES (ANGLE)"),
     }
 
     companion object {

@@ -32,11 +32,21 @@ object DriverStore {
         val sourceId: String = "",
         val releaseTag: String = "",
         val assetSha256: String = "",
+        val metaVendor: String = "",
     ) {
         val libraryFile: File get() = File(dir, libraryName)
         val isQualcommProprietary: Boolean
-            get() = libraryName.contains("adreno", ignoreCase = true) ||
-                Regex("""^vulkan\.ad[r0-9].*\.so$""", RegexOption.IGNORE_CASE).matches(libraryName)
+            get() {
+                val isOpenSource = listOf(name, sourceFile, sourceId, metaVendor, libraryName).any { s ->
+                    s.contains("turnip", ignoreCase = true) ||
+                        s.contains("freedreno", ignoreCase = true) ||
+                        s.contains("mesa", ignoreCase = true)
+                }
+                if (isOpenSource) return false
+                return metaVendor.contains("qualcomm", ignoreCase = true) ||
+                    libraryName.contains("adreno", ignoreCase = true) ||
+                    Regex("""^vulkan\.ad[r0-9].*\.so$""", RegexOption.IGNORE_CASE).matches(libraryName)
+            }
     }
 
     private const val META_JSON = "meta.json"
@@ -169,6 +179,7 @@ object DriverStore {
                 if (sourceId.isNotBlank()) put("sourceId", sourceId)
                 if (releaseTag.isNotBlank()) put("releaseTag", releaseTag)
                 if (assetSha256.isNotBlank()) put("assetSha256", assetSha256)
+                if (vendorStr.isNotBlank()) put("metaVendor", vendorStr)
             }
             File(target, INSTALL_INFO).writeText(info.toString(2))
             return InstalledDriver(
@@ -182,6 +193,7 @@ object DriverStore {
                 sourceId = sourceId,
                 releaseTag = releaseTag,
                 assetSha256 = assetSha256,
+                metaVendor = vendorStr,
             )
         } catch (e: Exception) {
             staging.deleteRecursively()
@@ -235,6 +247,7 @@ object DriverStore {
             sourceId = info.optString("sourceId", ""),
             releaseTag = info.optString("releaseTag", ""),
             assetSha256 = info.optString("assetSha256", ""),
+            metaVendor = info.optString("metaVendor", ""),
         )
     }
 }

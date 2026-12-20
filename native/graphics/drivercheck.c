@@ -519,7 +519,7 @@ static int make_target(void) {
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 
-typedef struct { int s3tc, instanced; } Drawn;
+typedef struct { int s3tc, rgtc, instanced; } Drawn;
 
 static int draw_instanced(GLuint packed) {
     GLuint instanced = program(INSTANCED_VERTEX_SHADER, INSTANCED_FRAGMENT_SHADER);
@@ -541,7 +541,7 @@ static int draw_instanced(GLuint packed) {
     return 1;
 }
 
-static int draw_cells(Drawn *drawn) {
+static int draw_cells(Drawn *drawn, int gles_mode) {
     GLuint cells = program(VERTEX_SHADER, FRAGMENT_SHADER);
     if (!cells) return 0;
     glUseProgram(cells);
@@ -568,12 +568,16 @@ static int draw_cells(Drawn *drawn) {
     bc1_block(opposite, RED, CYAN, reversed);
     bc1_block(small, RED, GREEN, pattern);
     int s3tc = has_extension("GL_EXT_texture_compression_s3tc");
+    int rgtc = !gles_mode ||
+               has_extension("GL_EXT_texture_compression_rgtc") ||
+               has_extension("GL_ARB_texture_compression_rgtc");
     GLuint mipmapped_texture = s3tc ? mipmapped(corner, opposite, small) : 0;
     GLuint bc1_texture = s3tc ? compressed(GL_COMPRESSED_RGB_S3TC_DXT1_EXT, bc1, sizeof(bc1)) : 0;
     GLuint bc3_texture = s3tc ? compressed(GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, bc3, sizeof(bc3)) : 0;
-    GLuint bc4_texture = compressed(GL_COMPRESSED_RED_RGTC1, bc4, sizeof(bc4));
-    GLuint bc5_texture = compressed(GL_COMPRESSED_RG_RGTC2, bc5, sizeof(bc5));
+    GLuint bc4_texture = rgtc ? compressed(GL_COMPRESSED_RED_RGTC1, bc4, sizeof(bc4)) : 0;
+    GLuint bc5_texture = rgtc ? compressed(GL_COMPRESSED_RG_RGTC2, bc5, sizeof(bc5)) : 0;
     if (!s3tc) say("no S3TC, so no BC1, BC3 and mipmapped squares");
+    if (!rgtc) say("no RGTC, so no BC4 and BC5 squares");
 
     glViewport(0, 0, WIDTH, HEIGHT);
     glClearColor(GREY / 255.0f, GREY / 255.0f, GREY / 255.0f, 1);
@@ -647,7 +651,7 @@ static int draw_cells(Drawn *drawn) {
     glDisable(GL_BLEND);
 
     viewport(4, 0);
-    *drawn = (Drawn){ .s3tc = s3tc, .instanced = draw_instanced(packed) };
+    *drawn = (Drawn){ .s3tc = s3tc, .rgtc = rgtc, .instanced = draw_instanced(packed) };
     return 1;
 }
 
@@ -681,11 +685,13 @@ static int check_cells(const Drawn *drawn) {
                         bc1_texels(want, RED, CYAN, reversed));
         right &= expect("the second mipmap level's", 3 * CELL, 2 * CELL, 1, bc1_texels(want, RED, GREEN, pattern));
     }
-    plain(want, BLACK);
-    channel(want, 0, 192, 64, 7, pattern);
-    right &= expect_cell("the BC4", 2, 1, want);
-    channel(want, 1, 64, 192, 5, reversed);
-    right &= expect_cell("the BC5", 3, 1, want);
+    if (drawn->rgtc) {
+        plain(want, BLACK);
+        channel(want, 0, 192, 64, 7, pattern);
+        right &= expect_cell("the BC4", 2, 1, want);
+        channel(want, 1, 64, 192, 5, reversed);
+        right &= expect_cell("the BC5", 3, 1, want);
+    }
     return right;
 }
 
@@ -825,6 +831,7 @@ static int probe_zink_vk_caps(fa_zink_vk_caps_t *out) {
     const int ext_rb2 = exts && (has_vk_ext(exts, ext_count, "VK_EXT_robustness2") ||
                                  has_vk_ext(exts, ext_count, "VK_KHR_robustness2"));
 
+    const uint32_t vk_1_4 = (1u << 22) | (4u << 12);
     out->has_maintenance1 = ext_m1 || props.apiVersion >= VK_API_VERSION_1_1;
     out->has_create_renderpass2 = ext_rp2 || props.apiVersion >= VK_API_VERSION_1_2;
     out->has_descriptor_template = ext_tmpl || props.apiVersion >= VK_API_VERSION_1_1;
@@ -881,9 +888,9 @@ static int probe_zink_vk_caps(fa_zink_vk_caps_t *out) {
         out->has_dynamic_rendering = (ext_dr || props.apiVersion >= VK_API_VERSION_1_3) &&
                                      dr_feats.dynamicRendering == VK_TRUE;
 #ifdef VK_KHR_maintenance5
-        out->has_maintenance5 = ext_m5 && m5_feats.maintenance5 == VK_TRUE;
+        out->has_maintenance5 = (props.apiVersion >= vk_1_4) || (ext_m5 && m5_feats.maintenance5 == VK_TRUE);
 #else
-        out->has_maintenance5 = ext_m5 != 0;
+        out->has_maintenance5 = (props.apiVersion >= vk_1_4) || (ext_m5 != 0);
 #endif
 #ifdef VK_EXT_robustness2
         out->has_null_descriptor = ext_rb2 && rb2_feats.nullDescriptor == VK_TRUE;
@@ -893,7 +900,7 @@ static int probe_zink_vk_caps(fa_zink_vk_caps_t *out) {
     } else {
         out->has_timeline_semaphore = ext_tl || props.apiVersion >= VK_API_VERSION_1_2;
         out->has_dynamic_rendering = ext_dr || props.apiVersion >= VK_API_VERSION_1_3;
-        out->has_maintenance5 = ext_m5 != 0;
+        out->has_maintenance5 = (props.apiVersion >= vk_1_4) || (ext_m5 != 0);
         out->has_null_descriptor = ext_rb2 != 0;
     }
 
@@ -959,7 +966,7 @@ int main(int argc, char **argv) {
         return fa_exit_clean(result);
     }
     Drawn drawn;
-    if (!draw_cells(&drawn)) {
+    if (!draw_cells(&drawn, host.gles_mode)) {
         say("the shaders didn't compile");
         fa_egl_close(&host);
         return fa_exit_clean(2);

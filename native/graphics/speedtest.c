@@ -236,6 +236,42 @@ static int bind_fbo_target(GLuint *fbo, GLuint *color_tex, int width, int height
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 
+static void submit_pipelined_frame(GLuint fbo, GLuint sink_fbo, int w, int h, int frame_idx, GLsync *fence_slot) {
+    if (glClientWaitSync && glDeleteSync && *fence_slot) {
+        glClientWaitSync(*fence_slot, GL_SYNC_FLUSH_COMMANDS_BIT, (GLuint64)2000000000ULL);
+        glDeleteSync(*fence_slot);
+        *fence_slot = NULL;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    /* Clear triggers TBDR LOAD_OP_CLEAR (avoiding bogus DRAM unresolve on Mali/Adreno). */
+    glClear(GL_COLOR_BUFFER_BIT);
+    draw(frame_idx);
+    /* Full-rect 2x2 blit forces full-frame resolve without a per-frame CPU-GPU readback stall. */
+    if (glBlitFramebuffer && sink_fbo) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sink_fbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, 2, 2, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    }
+    if (glFenceSync) {
+        *fence_slot = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    }
+    glFlush();
+}
+
+static void drain_fences(GLsync fences[3]) {
+    for (int i = 0; i < 3; i++) {
+        if (fences[i]) {
+            if (glClientWaitSync) {
+                glClientWaitSync(fences[i], GL_SYNC_FLUSH_COMMANDS_BIT, (GLuint64)2000000000ULL);
+            }
+            if (glDeleteSync) {
+                glDeleteSync(fences[i]);
+            }
+            fences[i] = NULL;
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     on_crash("speedtest");
     int widths[MOST_SIZES], heights[MOST_SIZES], sizes = 0;
@@ -269,67 +305,66 @@ int main(int argc, char **argv) {
     make_buffers();
 
     static volatile unsigned speedtest_sink = 0;
-    GLuint fbos[2] = {0, 0}, color_texs[2] = {0, 0};
+    GLuint fbos[3] = {0, 0, 0}, color_texs[3] = {0, 0, 0};
+    GLuint sink_fbo = 0, sink_tex = 0;
+    GLsync fences[3] = {NULL, NULL, NULL};
+    if (!bind_fbo_target(&sink_fbo, &sink_tex, 2, 2)) {
+        say("no sink offscreen target");
+        fa_egl_close(&host);
+        return fa_exit_clean(2);
+    }
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+
     int frame = 0;
     for (int s = 0; s < sizes; s++) {
         if (!bind_fbo_target(&fbos[0], &color_texs[0], widths[s], heights[s]) ||
-            !bind_fbo_target(&fbos[1], &color_texs[1], widths[s], heights[s])) {
+            !bind_fbo_target(&fbos[1], &color_texs[1], widths[s], heights[s]) ||
+            !bind_fbo_target(&fbos[2], &color_texs[2], widths[s], heights[s])) {
             say("no offscreen target at %dx%d", widths[s], heights[s]);
+            drain_fences(fences);
             fa_egl_close(&host);
             return fa_exit_clean(2);
         }
         glBindTexture(GL_TEXTURE_2D, atlas_tex);
         glViewport(0, 0, widths[s], heights[s]);
 
-        /* Double-buffered FBO ping-pong with 1-frame-lagged 1x1 readback forces TBDR/ANGLE
-         * drivers to rasterize & resolve every frame while keeping 1 frame pipelined. */
-        unsigned acc = 0;
         for (int i = 0; i < WARM_UP_FRAMES; i++, frame++) {
-            int cur = i & 1;
-            glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur]);
-            draw(frame);
-            glFlush();
-            if (i > 0) {
-                unsigned char px[4] = {0};
-                glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur ^ 1]);
-                glReadPixels(widths[s] / 2, heights[s] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-                acc ^= (unsigned)px[0] ^ ((unsigned)px[1] << 8) ^ ((unsigned)px[2] << 16);
-            }
+            int cur = i % 3;
+            submit_pipelined_frame(fbos[cur], sink_fbo, widths[s], heights[s], frame, &fences[cur]);
         }
+        drain_fences(fences);
         glFinish();
 
         double start = now_ms(), elapsed = 0;
         int frames = 0;
         while (elapsed < MEASURE_MS || frames < MIN_FRAMES) {
-            int cur = frames & 1;
-            glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur]);
-            draw(frame++);
-            glFlush();
-            if (frames > 0) {
-                unsigned char px[4] = {0};
-                glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur ^ 1]);
-                glReadPixels(widths[s] / 2, heights[s] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-                acc ^= (unsigned)px[0] ^ ((unsigned)px[1] << 8) ^ ((unsigned)px[2] << 16);
-            }
+            int cur = frames % 3;
+            submit_pipelined_frame(fbos[cur], sink_fbo, widths[s], heights[s], frame++, &fences[cur]);
             frames++;
             elapsed = now_ms() - start;
         }
-        {
-            unsigned char px[4] = {0};
-            glBindFramebuffer(GL_FRAMEBUFFER, fbos[(frames - 1) & 1]);
+        drain_fences(fences);
+        unsigned char px[16] = {0};
+        if (glBlitFramebuffer) {
+            glBindFramebuffer(GL_FRAMEBUFFER, sink_fbo);
+            glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        } else {
+            glBindFramebuffer(GL_FRAMEBUFFER, fbos[(frames - 1) % 3]);
             glReadPixels(widths[s] / 2, heights[s] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-            acc ^= (unsigned)px[0] ^ ((unsigned)px[1] << 8) ^ ((unsigned)px[2] << 16);
         }
         glFinish();
         elapsed = now_ms() - start;
-        speedtest_sink ^= acc;
+        speedtest_sink ^= (unsigned)px[0] ^ ((unsigned)px[4] << 8) ^ ((unsigned)px[8] << 16);
         say("%dx%d %d frames in %.0f ms", widths[s], heights[s], frames, elapsed);
     }
 
-    for (int i = 0; i < 2; i++) {
+    drain_fences(fences);
+    for (int i = 0; i < 3; i++) {
         if (fbos[i]) glDeleteFramebuffers(1, &fbos[i]);
         if (color_texs[i]) glDeleteTextures(1, &color_texs[i]);
     }
+    if (sink_fbo) glDeleteFramebuffers(1, &sink_fbo);
+    if (sink_tex) glDeleteTextures(1, &sink_tex);
     fa_egl_close(&host);
     return fa_exit_clean(0);
 }

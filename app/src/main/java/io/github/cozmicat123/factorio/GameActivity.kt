@@ -28,7 +28,6 @@ import io.github.cozmicat123.factorio.core.game.GameService
 import io.github.cozmicat123.factorio.core.runtime.BackendPlanner
 import io.github.cozmicat123.factorio.core.runtime.BootSentinel
 import io.github.cozmicat123.factorio.core.runtime.FactorioNative
-import io.github.cozmicat123.factorio.core.runtime.GLESProvider
 import io.github.cozmicat123.factorio.core.runtime.SurfaceViewSurfaceProvider
 import io.github.cozmicat123.factorio.core.system.DisplaySize
 import io.github.cozmicat123.factorio.core.system.LauncherLog
@@ -37,6 +36,7 @@ import io.github.cozmicat123.factorio.core.system.Settings
 import io.github.cozmicat123.factorio.ui.kit.FullScreenActivity
 import io.github.cozmicat123.factorio.ui.kit.MATCH
 import io.github.cozmicat123.factorio.ui.kit.add
+import io.github.cozmicat123.factorio.ui.kit.onBack
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -82,8 +82,6 @@ class GameActivity : FullScreenActivity(scaled = false) {
             renderer = renderer,
             hasKgsl = File("/dev/kgsl-3d0").canRead(),
             hasVulkan11 = Gpu.hasVulkan(this),
-            hasSystemAngle = GLESProvider.hasSystemAngle(),
-            stockGlesIsAngle = renderer.startsWith("ANGLE ("),
             stockGlesHasBc = "BC" in Gpu.textureFormats,
             systemZinkSupported = settings.systemZinkProbed && settings.systemZinkCapOk,
             systemZinkReason = settings.systemZinkCapReason,
@@ -102,6 +100,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
             hasNativeBc = plan.hasNativeBc,
             useAstcLayer = plan.useAstcCache,
             useLowLayer = plan.useLowSprites,
+            useGpuCompression = plan.useGpuCompression,
         )
 
         BootSentinel.markBootStarting(paths, plan.resolvedBackend.id)
@@ -226,6 +225,13 @@ class GameActivity : FullScreenActivity(scaled = false) {
             add(surfaceView, MATCH, MATCH)
         }
         setContentView(root)
+        onBack {
+            if (gameThreadStarted) {
+                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE)
+                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE)
+            }
+            true
+        }
 
         ContextCompat.registerReceiver(
             this,
