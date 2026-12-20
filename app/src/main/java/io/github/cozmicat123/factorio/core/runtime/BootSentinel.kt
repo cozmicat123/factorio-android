@@ -16,9 +16,9 @@ object BootSentinel {
         paths.bootSentinel.writeText(backendId)
     }
 
-    fun markBootSucceeded(paths: Paths, settings: Settings) {
+    /** Runs inside :game — only deletes the sentinel file; :main resets consecutiveEarlyCrashes on resume. */
+    fun markBootSucceeded(paths: Paths) {
         paths.bootSentinel.delete()
-        settings.consecutiveEarlyCrashes = 0
     }
 
     /** Returns true if consecutive early crashes reached Safe Mode threshold. */

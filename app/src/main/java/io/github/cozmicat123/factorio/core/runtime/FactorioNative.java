@@ -14,6 +14,8 @@ public final class FactorioNative {
 
     public static native int nativeRunFactorio(String binaryPath, String bionicExtrasPath, String[] args);
 
+    public static native void nativeExit(int code);
+
     public static native int nativeClassifyGpuVendor(String renderer);
 
     public static native String nativeUnwrapAngleName(String renderer);

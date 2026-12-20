@@ -123,6 +123,10 @@ class Settings(private val prefs: SharedPreferences) {
         fun prefs(context: Context): SharedPreferences =
             context.getSharedPreferences("factorio_android", Context.MODE_PRIVATE)
 
+        /** Dedicated to :game applied-config markers so :main SharedPreferences writes never clobber them. */
+        fun gameStatePrefs(context: Context): SharedPreferences =
+            context.getSharedPreferences("factorio_game_state", Context.MODE_PRIVATE)
+
         private const val BACKEND = "backend"
         private const val CUSTOM_DRIVER_ID = "customDriverId"
         private const val RESOLUTION_SCALE = "resolutionScale"

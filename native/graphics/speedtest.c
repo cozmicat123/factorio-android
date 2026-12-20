@@ -268,38 +268,68 @@ int main(int argc, char **argv) {
     GLuint atlas_tex = make_atlas();
     make_buffers();
 
-    GLuint fbo = 0, color_tex = 0;
+    static volatile unsigned speedtest_sink = 0;
+    GLuint fbos[2] = {0, 0}, color_texs[2] = {0, 0};
     int frame = 0;
     for (int s = 0; s < sizes; s++) {
-        if (!bind_fbo_target(&fbo, &color_tex, widths[s], heights[s])) {
+        if (!bind_fbo_target(&fbos[0], &color_texs[0], widths[s], heights[s]) ||
+            !bind_fbo_target(&fbos[1], &color_texs[1], widths[s], heights[s])) {
             say("no offscreen target at %dx%d", widths[s], heights[s]);
             fa_egl_close(&host);
             return fa_exit_clean(2);
         }
         glBindTexture(GL_TEXTURE_2D, atlas_tex);
         glViewport(0, 0, widths[s], heights[s]);
+
+        /* Double-buffered FBO ping-pong with 1-frame-lagged 1x1 readback forces TBDR/ANGLE
+         * drivers to rasterize & resolve every frame while keeping 1 frame pipelined. */
+        unsigned acc = 0;
         for (int i = 0; i < WARM_UP_FRAMES; i++, frame++) {
+            int cur = i & 1;
+            glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur]);
             draw(frame);
             glFlush();
+            if (i > 0) {
+                unsigned char px[4] = {0};
+                glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur ^ 1]);
+                glReadPixels(widths[s] / 2, heights[s] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+                acc ^= (unsigned)px[0] ^ ((unsigned)px[1] << 8) ^ ((unsigned)px[2] << 16);
+            }
         }
         glFinish();
+
         double start = now_ms(), elapsed = 0;
         int frames = 0;
         while (elapsed < MEASURE_MS || frames < MIN_FRAMES) {
+            int cur = frames & 1;
+            glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur]);
             draw(frame++);
             glFlush();
+            if (frames > 0) {
+                unsigned char px[4] = {0};
+                glBindFramebuffer(GL_FRAMEBUFFER, fbos[cur ^ 1]);
+                glReadPixels(widths[s] / 2, heights[s] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+                acc ^= (unsigned)px[0] ^ ((unsigned)px[1] << 8) ^ ((unsigned)px[2] << 16);
+            }
             frames++;
             elapsed = now_ms() - start;
         }
-        unsigned char px[4] = {0};
-        glReadPixels(widths[s] / 2, heights[s] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        {
+            unsigned char px[4] = {0};
+            glBindFramebuffer(GL_FRAMEBUFFER, fbos[(frames - 1) & 1]);
+            glReadPixels(widths[s] / 2, heights[s] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            acc ^= (unsigned)px[0] ^ ((unsigned)px[1] << 8) ^ ((unsigned)px[2] << 16);
+        }
         glFinish();
         elapsed = now_ms() - start;
+        speedtest_sink ^= acc;
         say("%dx%d %d frames in %.0f ms", widths[s], heights[s], frames, elapsed);
     }
 
-    if (fbo) glDeleteFramebuffers(1, &fbo);
-    if (color_tex) glDeleteTextures(1, &color_tex);
+    for (int i = 0; i < 2; i++) {
+        if (fbos[i]) glDeleteFramebuffers(1, &fbos[i]);
+        if (color_texs[i]) glDeleteTextures(1, &color_texs[i]);
+    }
     fa_egl_close(&host);
     return fa_exit_clean(0);
 }

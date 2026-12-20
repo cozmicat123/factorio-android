@@ -52,13 +52,25 @@ if(FACTORIO_BUILD_MOJOSDL)
     # Upstream mojoexec uses bool/true/false in C17 without <stdbool.h>
     target_compile_options(mojoexec PRIVATE -include stdbool.h)
 
+    set(FA_MOJOSDL_DIR "${CMAKE_BINARY_DIR}/_patched/MojoSDL")
+    execute_process(
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/graphics/stage-mojosdl.sh"
+                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/MojoSDL"
+                "${CMAKE_CURRENT_SOURCE_DIR}/patches/mojosdl"
+                "${FA_MOJOSDL_DIR}"
+        RESULT_VARIABLE FA_MOJOSDL_RC
+    )
+    if(NOT FA_MOJOSDL_RC EQUAL 0)
+        message(FATAL_ERROR "Failed to stage patched MojoSDL (rc=${FA_MOJOSDL_RC})")
+    endif()
+
     set(SDL_SHARED ON CACHE BOOL "" FORCE)
     set(SDL_STATIC OFF CACHE BOOL "" FORCE)
     set(SDL_TESTS OFF CACHE BOOL "" FORCE)
     set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(SDL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
     set(SDL_ANDROID_JAR OFF CACHE BOOL "" FORCE)
-    add_subdirectory(third_party/MojoSDL)
+    add_subdirectory("${FA_MOJOSDL_DIR}" "${CMAKE_BINARY_DIR}/MojoSDL")
     target_link_libraries(SDL3-shared PRIVATE mojoexec)
 endif()
 

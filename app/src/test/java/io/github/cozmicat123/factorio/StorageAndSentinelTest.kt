@@ -107,4 +107,36 @@ class StorageAndSentinelTest {
         assertTrue("optimize-for-low-vram=true" in out)
         assertTrue("max-texture-size=8192" in out)
     }
+
+    @Test
+    fun separateGameStatePrefsRestoresLightGraphicsAndPreservesAtlasCacheAcrossMainEdits() {
+        val paths = Paths(temp.newFolder("files3"), temp.newFolder("cache3"), temp.newFolder("libs3"))
+        paths.ensureRuntimeDirs()
+        val mainPrefs = FakePrefs()
+        val gameStatePrefs = FakePrefs()
+        val settings = Settings(mainPrefs)
+
+        settings.lightGraphics = true
+        settings.lightLoading = true
+        FactorioConfig.write(gameStatePrefs, settings, paths, "freedreno-kgsl", false, true, false, false)
+        assertTrue("show-smoke=false" in paths.config.readText())
+        assertTrue("max-texture-size=4096" in paths.config.readText())
+
+        paths.atlasCache.writeText("cached-atlas")
+        settings.detailedLogs = true
+        settings.lightGraphics = false
+        settings.lightLoading = false
+
+        FactorioConfig.write(gameStatePrefs, settings, paths, "freedreno-kgsl", false, true, false, false)
+        val restored = paths.config.readText()
+        assertTrue("show-smoke=true" in restored)
+        assertTrue("max-texture-size=0" in restored)
+        assertTrue("max-sprite-loading-threads=32" in restored)
+
+        BootSentinel.markBootStarting(paths, "freedreno-kgsl")
+        BootSentinel.markBootSucceeded(paths)
+        assertFalse(paths.bootSentinel.exists())
+        assertFalse(BootSentinel.checkAfterGameExit(paths, settings))
+        assertEquals(0, settings.consecutiveEarlyCrashes)
+    }
 }

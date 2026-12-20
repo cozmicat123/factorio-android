@@ -8,10 +8,9 @@ import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.cozmicat123.factorio.LauncherActivity
+import io.github.cozmicat123.factorio.core.drivers.DriverProbe
 import io.github.cozmicat123.factorio.core.drivers.DriverStore
 import io.github.cozmicat123.factorio.core.drivers.Gpu
-import io.github.cozmicat123.factorio.core.runtime.BackendPlanner
-import io.github.cozmicat123.factorio.core.saves.GameFilesProvider
 import io.github.cozmicat123.factorio.core.system.DisplaySize
 import io.github.cozmicat123.factorio.core.system.GITHUB
 import io.github.cozmicat123.factorio.core.system.Paths
@@ -52,8 +51,23 @@ class SettingsScreen(private val launcher: LauncherActivity) {
     private val phone = Phone.of(launcher)
 
     private val recommended = button(launcher, "Recommended", size = 15f) {
-        val defaultBackend = BackendPlanner.defaultBackendFor(launcher.deviceProfile())
-        settings.applyAutoPresets(phone.ramGb, phone.lowRam, "BC" in Gpu.textureFormats, defaultBackend, onlyUnset = false)
+        val (nw, nh) = DisplaySize.nativeLandscape(launcher)
+        val rec = DriverProbe.recommend(
+            profile = launcher.deviceProfile(),
+            settings = settings,
+            installed = DriverStore.list(paths),
+            ramGb = phone.ramGb,
+            lowRam = phone.lowRam,
+            nativeW = nw,
+            nativeH = nh,
+        )
+        settings.backend = rec.backend
+        settings.customDriverId = rec.customDriverId
+        settings.resolutionScale = rec.resolutionScale
+        settings.spriteQuality = rec.spriteQuality
+        settings.lightGraphics = rec.lightGraphics
+        settings.lightLoading = rec.lightLoading
+        settings.astcCache = rec.astcCache
         update()
     }
     private val resolution = Dropdown(launcher, resolutionLabels()) {
@@ -96,8 +110,7 @@ class SettingsScreen(private val launcher: LauncherActivity) {
                 .apply { (layoutParams as MarginLayoutParams).marginStart = -launcher.dpi(FrameTabs.OVERLAP) }
         }, height = 0, weight = 1f)
         add(buttonBar(launcher, "Back", { launcher.showSettings(false) }).apply {
-            add(button(launcher, "Files", size = 15f) { GameFilesProvider.open(launcher) }, height = BUTTON_HEIGHT, start = 12)
-            add(button(launcher, "Import game", size = 15f, onClick = launcher::pickGame), height = BUTTON_HEIGHT, start = 4)
+            add(button(launcher, "Import game", size = 15f, onClick = launcher::pickGame), height = BUTTON_HEIGHT, start = 12)
         })
     }
 

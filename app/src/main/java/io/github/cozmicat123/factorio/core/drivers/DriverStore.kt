@@ -29,6 +29,9 @@ object DriverStore {
         val dir: File,
         val sourceFile: String,
         val version: String,
+        val sourceId: String = "",
+        val releaseTag: String = "",
+        val assetSha256: String = "",
     ) {
         val libraryFile: File get() = File(dir, libraryName)
         val isQualcommProprietary: Boolean
@@ -79,8 +82,18 @@ object DriverStore {
                     throw IOException("SHA-256 mismatch for ${release.assetName} (expected ${release.expectedSha256.take(12)}, got ${actual.take(12)})")
                 }
             }
+            val zipSha = release.expectedSha256 ?: tmpZip.sha256()
             return tmpZip.inputStream().use { input ->
-                installZipStream(paths, input, release.assetName, deviceVendor, Build.VERSION.SDK_INT)
+                installZipStream(
+                    paths = paths,
+                    input = input,
+                    sourceName = release.assetName,
+                    deviceVendor = deviceVendor,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    sourceId = release.source.id,
+                    releaseTag = release.tag,
+                    assetSha256 = zipSha,
+                )
             }
         } finally {
             tmpZip.delete()
@@ -93,6 +106,9 @@ object DriverStore {
         sourceName: String,
         deviceVendor: Vendor,
         sdkInt: Int,
+        sourceId: String = "",
+        releaseTag: String = "",
+        assetSha256: String = "",
         validateEntry: (String) -> Boolean = { FactorioNative.nativeIsSafeArchiveEntry(it) },
         validateMeta: (String, String, Int, Int, String, Int, Int) -> String = { n, l, sv, ma, v, dv, sdk ->
             FactorioNative.nativeValidateDriverMeta(n, l, sv, ma, v, dv, sdk)
@@ -150,9 +166,23 @@ object DriverStore {
                 put("vendorCode", drvVendor.code)
                 put("sourceFile", sourceName)
                 put("version", driverVersion)
+                if (sourceId.isNotBlank()) put("sourceId", sourceId)
+                if (releaseTag.isNotBlank()) put("releaseTag", releaseTag)
+                if (assetSha256.isNotBlank()) put("assetSha256", assetSha256)
             }
             File(target, INSTALL_INFO).writeText(info.toString(2))
-            return InstalledDriver(hashId, name, libName, drvVendor, target, sourceName, driverVersion)
+            return InstalledDriver(
+                id = hashId,
+                name = name,
+                libraryName = libName,
+                vendor = drvVendor,
+                dir = target,
+                sourceFile = sourceName,
+                version = driverVersion,
+                sourceId = sourceId,
+                releaseTag = releaseTag,
+                assetSha256 = assetSha256,
+            )
         } catch (e: Exception) {
             staging.deleteRecursively()
             throw e
@@ -202,6 +232,9 @@ object DriverStore {
             dir = dir,
             sourceFile = info.optString("sourceFile", ""),
             version = info.optString("version", ""),
+            sourceId = info.optString("sourceId", ""),
+            releaseTag = info.optString("releaseTag", ""),
+            assetSha256 = info.optString("assetSha256", ""),
         )
     }
 }

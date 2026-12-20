@@ -21,6 +21,10 @@ JNIEXPORT jint JNICALL
 Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeRunFactorio(
     JNIEnv *env, jclass cls, jstring jbinary, jstring jbionicExtras, jobjectArray jargs);
 
+JNIEXPORT void JNICALL
+Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeExit(
+    JNIEnv *env, jclass cls, jint code);
+
 JNIEXPORT jint JNICALL
 Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeClassifyGpuVendor(
     JNIEnv *env, jclass cls, jstring jrenderer);
@@ -149,9 +153,21 @@ Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeRunFactori
     argv[argc] = NULL;
 
     int rc = fa_elf_run(binary_path, bionic_extras_path, argc, argv);
+    for (int j = 0; j < argc; j++) {
+        free(argv[j]);
+    }
+    free(argv);
+    return (jint)rc;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeExit(
+    JNIEnv *env, jclass cls, jint code) {
+    (void)env;
+    (void)cls;
     fflush(NULL);
     /* Avoids game/driver FINI_ARRAY crashes (e.g. QCOM vkbhidlbase.so) on :game teardown */
-    _exit(rc);
+    _exit((int)code);
 }
 
 JNIEXPORT jint JNICALL

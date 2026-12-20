@@ -84,10 +84,11 @@ class DriverDialog(private val launcher: LauncherActivity) {
 
         data class Installed(
             val driver: DriverStore.InstalledDriver,
+            val catalogSource: DriverCatalog.Source? = null,
         ) : Entry {
             override val key: String = "installed:${driver.id}"
-            override val name: String = driver.name
-            override val subline: String = driver.version.ifBlank { driver.libraryName }
+            override val name: String = catalogSource?.name ?: driver.name
+            override val subline: String = driver.releaseTag.ifBlank { driver.version.ifBlank { driver.libraryName } }
         }
 
         data class Catalog(
@@ -261,11 +262,19 @@ class DriverDialog(private val launcher: LauncherActivity) {
             )
         }
 
+        val catalogSources = DriverCatalog.sourcesFor(profile.vendor)
+        val matchedSourceIds = HashSet<String>()
         for (drv in installed) {
-            forYourGpu += Entry.Installed(drv)
+            val matched = catalogSources.firstOrNull { src ->
+                src.id !in matchedSourceIds && matchesCatalog(drv, src)
+            }
+            if (matched != null) matchedSourceIds += matched.id
+            forYourGpu += Entry.Installed(drv, matched)
         }
-        for (src in DriverCatalog.sourcesFor(profile.vendor)) {
-            forYourGpu += Entry.Catalog(src)
+        for (src in catalogSources) {
+            if (src.id !in matchedSourceIds) {
+                forYourGpu += Entry.Catalog(src)
+            }
         }
 
         val sysVk = avail.getValue(BackendChoice.ZINK_SYSTEM)
@@ -284,11 +293,11 @@ class DriverDialog(private val launcher: LauncherActivity) {
         forAnyGpu += Entry.BuiltIn(
             choice = BackendChoice.LTW_NATIVE,
             name = "Phone's OpenGL ES",
-            subline = "Patched LTW",
+            subline = "LTW",
             forGpuOnly = false,
             available = ltwNative.available,
             unavailableReason = ltwNative.reason,
-            about = "Patched LTW OpenGL-to-GLES 3 wrapper running on the device's native OpenGL ES driver.",
+            about = "LTW OpenGL-to-GLES 3 wrapper running on the device's native OpenGL ES driver.",
             libraryName = "libltw.so",
         )
 
@@ -297,11 +306,11 @@ class DriverDialog(private val launcher: LauncherActivity) {
             forAnyGpu += Entry.BuiltIn(
                 choice = BackendChoice.LTW_ANGLE,
                 name = "Phone's OpenGL ES (ANGLE)",
-                subline = "Patched LTW · ANGLE",
+                subline = "LTW · ANGLE",
                 forGpuOnly = false,
                 available = ltwAngle.available,
                 unavailableReason = ltwAngle.reason,
-                about = "Patched LTW OpenGL-to-GLES 3 wrapper routed through /system/lib64 ANGLE.",
+                about = "LTW OpenGL-to-GLES 3 wrapper routed through /system/lib64 ANGLE.",
                 libraryName = "libltw.so",
             )
         }
@@ -403,6 +412,15 @@ class DriverDialog(private val launcher: LauncherActivity) {
                 val drvSettings = perDriverSettingsSummary(entry)
                 if (drvSettings != null) fact("Settings", drvSettings)
                 key?.let { settings.driverOptions(it) }?.takeIf { it.isNotEmpty() }?.let { fact("Options", it) }
+                entry.catalogSource?.let { src ->
+                    val updateBtn = button(launcher, "Check for update", size = 14f) {
+                        checkForUpdate(entry.driver, src)
+                    }.apply { isEnabled = !busy }
+                    facts.add(row(launcher) {
+                        add(label(launcher, "Updates", 15f, Factorio.FAINT), FACT_LABEL, WRAP)
+                        add(updateBtn, WRAP, SMALL_HEIGHT)
+                    })
+                }
             }
         }
     }
@@ -416,11 +434,19 @@ class DriverDialog(private val launcher: LauncherActivity) {
                 aboutMeta.text = if (!entry.available) entry.unavailableReason else ""
             }
             is Entry.Installed -> {
-                aboutByline.add(label(launcher, "Library: ${entry.driver.libraryName}", 13f, Factorio.FAINT))
-                aboutText.text = "AdrenoTools Vulkan driver running through Mesa 26.3.2 Zink."
+                val src = entry.catalogSource
+                if (src != null) {
+                    aboutByline.add(label(launcher, "by ", 13f, Factorio.FAINT))
+                    aboutByline.add(link(launcher, src.author, src.url, 13f))
+                    aboutText.text = src.about
+                } else {
+                    aboutByline.add(label(launcher, "Library: ${entry.driver.libraryName}", 13f, Factorio.FAINT))
+                    aboutText.text = "AdrenoTools Vulkan driver running through Mesa 26.3.2 Zink."
+                }
                 aboutMeta.text = listOfNotNull(
+                    "Library: ${entry.driver.libraryName}",
                     entry.driver.sourceFile.takeIf { it.isNotBlank() }?.let { "Archive: $it" },
-                    entry.driver.version.takeIf { it.isNotBlank() }?.let { "Version: $it" },
+                    entry.driver.releaseTag.ifBlank { entry.driver.version }.takeIf { it.isNotBlank() }?.let { "Version: $it" },
                 ).joinToString(" · ")
             }
             is Entry.Catalog -> {
@@ -521,14 +547,15 @@ class DriverDialog(private val launcher: LauncherActivity) {
     }
 
     private fun textureModeSummary(choice: BackendChoice, profile: BackendPlanner.DeviceProfile): String {
-        if (settings.spriteQuality == SpriteQuality.LOW) return "Low sprites (half-size)"
         val hasBc = when (choice) {
             BackendChoice.FREEDRENO_KGSL, BackendChoice.ZINK_CUSTOM, BackendChoice.ZINK_SYSTEM -> true
             BackendChoice.LTW_ANGLE -> false
             BackendChoice.LTW_NATIVE -> profile.stockGlesHasBc
         }
         return when {
+            hasBc && settings.spriteQuality == SpriteQuality.LOW -> "Low sprites (half-size BC)"
             hasBc -> "Compressed (BC / CPU)"
+            settings.astcCache && settings.spriteQuality == SpriteQuality.LOW -> "Normal sprites · ASTC 4x4 cache"
             settings.astcCache -> "ASTC 4x4 cache"
             else -> "Uncompressed"
         }
@@ -660,6 +687,62 @@ class DriverDialog(private val launcher: LauncherActivity) {
             }.onFailure { err ->
                 LauncherLog.write(paths.launcherLog, "Driver download failed (${src.repo}): ${err.message}")
                 status.say(err.message ?: "Download failed.", error = true)
+                viewKey(viewing)
+            }
+        }
+    }
+
+    private fun matchesCatalog(drv: DriverStore.InstalledDriver, src: DriverCatalog.Source): Boolean {
+        if (drv.sourceId.isNotBlank()) return drv.sourceId == src.id
+        if (drv.sourceFile.isBlank()) return false
+        return src.assetKeywords.all { kw -> drv.sourceFile.contains(kw, ignoreCase = true) } &&
+            src.excludeKeywords.none { ex -> drv.sourceFile.contains(ex, ignoreCase = true) }
+    }
+
+    private fun checkForUpdate(drv: DriverStore.InstalledDriver, src: DriverCatalog.Source) {
+        if (busy) return
+        startWork("Checking ${src.repo}")
+        val vendor = launcher.deviceVendor()
+        background("update-driver", {
+            val rel = DriverCatalog.resolveLatest(src)
+            val alreadyLatest = (drv.assetSha256.isNotBlank() && rel.expectedSha256 != null &&
+                drv.assetSha256.equals(rel.expectedSha256, ignoreCase = true)) ||
+                (drv.releaseTag.isNotBlank() && drv.releaseTag == rel.tag && drv.sourceFile == rel.assetName) ||
+                (drv.releaseTag.isBlank() && drv.sourceFile == rel.assetName)
+            if (alreadyLatest) {
+                rel to null
+            } else {
+                launcher.runOnUiThread { progress.show("Downloading ${rel.assetName}", 0f) }
+                val updated = DriverStore.downloadAndInstall(paths, rel, vendor) { pct ->
+                    launcher.runOnUiThread { progress.show("Downloading ${rel.assetName}", pct / 100f) }
+                }
+                rel to updated
+            }
+        }) { res ->
+            finishWork()
+            res.onSuccess { (rel, updated) ->
+                if (updated == null) {
+                    status.say("Already up to date (${rel.tag}).")
+                    viewKey(viewing)
+                } else {
+                    if (updated.id != drv.id) {
+                        val oldKey = DriverProbe.driverKey(BackendChoice.ZINK_CUSTOM, drv.id)
+                        val newKey = DriverProbe.driverKey(BackendChoice.ZINK_CUSTOM, updated.id)
+                        val oldOpts = settings.driverOptions(oldKey)
+                        if (oldOpts.isNotBlank()) settings.setDriverOptions(newKey, oldOpts)
+                        settings.setDriverOptions(oldKey, "")
+                        settings.setDriverCheckJson(oldKey, null)
+                        if (settings.customDriverId == drv.id) settings.customDriverId = updated.id
+                        DriverStore.remove(paths, drv.id)
+                    }
+                    LauncherLog.write(paths.launcherLog, "Updated ${src.name} to ${rel.tag} (${updated.libraryName})")
+                    status.say("Updated ${src.name} to ${rel.tag}.")
+                    viewing = "installed:${updated.id}"
+                    rebuildList()
+                }
+            }.onFailure { err ->
+                LauncherLog.write(paths.launcherLog, "Update check failed (${src.repo}): ${err.message}")
+                status.say(err.message ?: "Update check failed.", error = true)
                 viewKey(viewing)
             }
         }

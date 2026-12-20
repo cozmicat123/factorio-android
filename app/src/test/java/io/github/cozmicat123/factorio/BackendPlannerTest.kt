@@ -2,7 +2,10 @@ package io.github.cozmicat123.factorio
 
 import io.github.cozmicat123.factorio.core.drivers.DriverCatalog
 import io.github.cozmicat123.factorio.core.drivers.DriverCatalog.Vendor
+import io.github.cozmicat123.factorio.core.drivers.DriverProbe
 import io.github.cozmicat123.factorio.core.drivers.DriverStore
+import io.github.cozmicat123.factorio.core.game.FactorioConfig
+import io.github.cozmicat123.factorio.core.game.FactorioConfig.Compression
 import io.github.cozmicat123.factorio.core.runtime.BackendPlanner
 import io.github.cozmicat123.factorio.core.runtime.BackendPlanner.DeviceProfile
 import io.github.cozmicat123.factorio.core.system.Paths
@@ -45,6 +48,7 @@ class BackendPlannerTest {
         assertEquals(BackendChoice.FREEDRENO_KGSL, plan.resolvedBackend)
         assertEquals("kgsl", plan.env["MESA_LOADER_DRIVER_OVERRIDE"])
         assertEquals("0", plan.env["SDL_ANDROID_LOW_LATENCY_AUDIO"])
+        assertEquals("2048", plan.env["SDL_AUDIO_DEVICE_SAMPLE_FRAMES"])
         assertEquals("1", plan.env["FACTORIO_LOADER_LOG"])
         assertEquals("1", plan.env["POCKETFOUNDRY_DETAILED_LOGS"])
         assertFalse(plan.useGlLayer)
@@ -168,5 +172,100 @@ class BackendPlannerTest {
         """.trimIndent()
         val radv = DriverCatalog.parseLatestRelease(DriverCatalog.SOURCES.first { it.id == "radv-xclipse" }, radvJson)
         assertEquals("radv-xclipse-27.0.0-devel-1fb017b.zip", radv.assetName)
+    }
+
+    @Test
+    fun mali4GbPresetWithLowSpritesKeepsAstcCacheAndSkipsBcHalving() {
+        val profile = DeviceProfile(
+            vendor = Vendor.MALI,
+            renderer = "Mali-G57 MC2",
+            hasKgsl = false,
+            hasVulkan11 = true,
+            hasSystemAngle = false,
+            stockGlesIsAngle = false,
+            stockGlesHasBc = false,
+            systemZinkSupported = false,
+            systemZinkReason = "Missing VK_KHR_maintenance5",
+            sdkInt = 34,
+        )
+        val p = paths()
+        val settings = Settings(FakePrefs())
+        settings.applyAutoPresets(ramGb = 4, lowRam = false, hasNativeBc = false, defaultBackend = BackendChoice.LTW_NATIVE, onlyUnset = true)
+
+        val plan = BackendPlanner.plan(profile, settings, p, null)
+        assertEquals(BackendChoice.LTW_NATIVE, plan.resolvedBackend)
+        assertTrue(plan.useAstcCache)
+        assertFalse(plan.useLowSprites)
+        assertTrue(plan.env.containsKey("FA_GL_LAYER_ASTC"))
+        assertFalse(plan.env.containsKey("FA_GL_LAYER_HALF"))
+
+        val gamePrefs = FakePrefs()
+        val comp = FactorioConfig.write(
+            prefs = gamePrefs,
+            settings = settings,
+            paths = p,
+            cacheMakerId = plan.cacheMakerId,
+            useGlesRoute = plan.forceGlesContext,
+            hasNativeBc = plan.hasNativeBc,
+            useAstcLayer = plan.useAstcCache,
+            useLowLayer = plan.useLowSprites,
+        )
+        assertEquals(Compression.ASTC, comp)
+        val ini = p.config.readText()
+        assertTrue("graphics-quality=normal" in ini)
+        assertTrue("texture-compression-level=none" in ini)
+    }
+
+    @Test
+    fun speedTestFitAndRecommenderPickWorkingFastDriverAndResolution() {
+        val slowFit = DriverProbe.fitResolution(
+            listOf(
+                DriverProbe.SpeedSample(1782, 810, 80, 1500.0),
+                DriverProbe.SpeedSample(890, 404, 150, 1500.0),
+            ),
+            nativeW = 2376,
+            nativeH = 1080,
+        )
+        assertEquals(50 to true, slowFit)
+
+        val fastFit = DriverProbe.fitResolution(
+            listOf(
+                DriverProbe.SpeedSample(1782, 810, 400, 1500.0),
+                DriverProbe.SpeedSample(890, 404, 800, 1500.0),
+            ),
+            nativeW = 2376,
+            nativeH = 1080,
+        )
+        assertEquals(75 to false, fastFit)
+
+        val profile = DeviceProfile(
+            vendor = Vendor.ADRENO,
+            renderer = "Adreno (TM) 750",
+            hasKgsl = true,
+            hasVulkan11 = true,
+            hasSystemAngle = true,
+            stockGlesIsAngle = false,
+            stockGlesHasBc = true,
+            systemZinkSupported = false,
+            systemZinkReason = "",
+            sdkInt = 37,
+        )
+        val settings = Settings(FakePrefs())
+        val p = paths()
+        val turnip = DriverStore.InstalledDriver("t1", "Turnip", "vulkan.adreno.so", Vendor.ADRENO, File(p.drivers, "t1"), "turnip.zip", "27", sourceId = "banners-turnip-aio", releaseTag = "r6")
+        settings.setDriverCheckJson("freedreno-kgsl", DriverProbe.Record(passed = false, error = "GPU fault").toJson())
+        settings.setDriverCheckJson(
+            "custom:t1",
+            DriverProbe.Record(
+                passed = true,
+                speed = listOf(DriverProbe.SpeedSample(1782, 810, 450, 1500.0)),
+            ).toJson(),
+        )
+        val rec = DriverProbe.recommend(profile, settings, listOf(turnip), ramGb = 16, lowRam = false, nativeW = 2376, nativeH = 1080)
+        assertEquals(BackendChoice.ZINK_CUSTOM, rec.backend)
+        assertEquals("t1", rec.customDriverId)
+        assertEquals(75, rec.resolutionScale)
+        assertFalse(rec.lightGraphics)
+        assertTrue(rec.fromSpeedTest)
     }
 }

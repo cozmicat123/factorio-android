@@ -39,7 +39,6 @@ import io.github.cozmicat123.factorio.ui.kit.MATCH
 import io.github.cozmicat123.factorio.ui.kit.add
 import java.io.File
 import kotlin.concurrent.thread
-import kotlin.system.exitProcess
 
 /**
  * Dedicated :game process hosting MojoSDL's native SurfaceView and the in-process ELF loader.
@@ -95,13 +94,14 @@ class GameActivity : FullScreenActivity(scaled = false) {
 
         BackendPlanner.writeTimelineLayerManifest(paths)
         FactorioConfig.write(
-            prefs = Settings.prefs(this),
+            prefs = Settings.gameStatePrefs(this),
             settings = settings,
             paths = paths,
             cacheMakerId = plan.cacheMakerId,
             useGlesRoute = plan.forceGlesContext,
             hasNativeBc = plan.hasNativeBc,
             useAstcLayer = plan.useAstcCache,
+            useLowLayer = plan.useLowSprites,
         )
 
         BootSentinel.markBootStarting(paths, plan.resolvedBackend.id)
@@ -238,7 +238,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
         logWatch = FactorioLogWatch(
             logFile = paths.factorioLog,
             onOpenGlReady = {
-                BootSentinel.markBootSucceeded(paths, settings)
+                BootSentinel.markBootSucceeded(paths)
                 LauncherLog.write(paths.launcherLog, "Factorio OpenGL initialized — boot sentinel cleared")
             },
             onFatalSignal = { reason ->
@@ -313,7 +313,8 @@ class GameActivity : FullScreenActivity(scaled = false) {
         logWatch?.stop()
         GameService.stop(this)
         runCatching { finishAndRemoveTask() }
-        exitProcess(code)
+        runCatching { Thread.sleep(150) }
+        FactorioNative.nativeExit(code)
     }
 
     companion object {

@@ -33,8 +33,9 @@ object FactorioConfig {
         useGlesRoute: Boolean,
         hasNativeBc: Boolean,
         useAstcLayer: Boolean,
+        useLowLayer: Boolean = settings.spriteQuality == SpriteQuality.LOW && hasNativeBc && !useAstcLayer,
     ): Compression {
-        val low = settings.spriteQuality == SpriteQuality.LOW
+        val low = useLowLayer
         val baseCompression = when {
             useAstcLayer -> Compression.ASTC
             hasNativeBc -> Compression.CPU
@@ -68,7 +69,7 @@ object FactorioConfig {
         )
         paths.config.parentFile?.mkdirs()
         paths.config.writeText(config)
-        prefs.edit {
+        prefs.edit(commit = true) {
             putBoolean(LIGHT_APPLIED, light)
             putBoolean(UNCOMPRESSED_APPLIED, uncompressed)
             putBoolean(LOW_VRAM_APPLIED, true)
@@ -81,7 +82,7 @@ object FactorioConfig {
         if (!kept || prefs.getString(ATLAS_CACHE_MAKER, null) != maker) {
             paths.gameData.listFiles { file -> file.name.startsWith(paths.atlasCache.name) }?.forEach { it.delete() }
         }
-        prefs.edit { putString(ATLAS_CACHE_MAKER, maker.takeIf { kept }) }
+        prefs.edit(commit = true) { putString(ATLAS_CACHE_MAKER, maker.takeIf { kept }) }
     }
 
     internal fun cacheMaker(maker: String, low: Boolean, astc: Boolean = false, lightLoading: Boolean = false) =

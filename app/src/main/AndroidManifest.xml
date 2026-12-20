@@ -62,7 +62,8 @@
         <service
             android:name=".core.game.GameService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse"
+            android:process=":game">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the active Factorio session alive while paused in the background" />

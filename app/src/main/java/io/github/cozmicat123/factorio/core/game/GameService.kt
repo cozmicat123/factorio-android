@@ -44,6 +44,12 @@ class GameService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        sendBroadcast(Intent(BROADCAST_QUIT).setPackage(packageName))
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun notification(paused: Boolean): Notification {

@@ -86,7 +86,7 @@ object BackendPlanner {
         BackendAvailability(
             BackendChoice.LTW_NATIVE,
             true,
-            "Patched LTW OpenGL-to-GLES 3 wrapper",
+            "LTW OpenGL-to-GLES 3 wrapper",
         ),
         BackendAvailability(
             BackendChoice.LTW_ANGLE,
@@ -94,7 +94,7 @@ object BackendPlanner {
             when {
                 profile.stockGlesIsAngle -> "System GLES already runs on ANGLE"
                 !profile.hasSystemAngle -> "System ANGLE library not present on this ROM"
-                else -> "Patched LTW over /system/lib64 ANGLE"
+                else -> "LTW over /system/lib64 ANGLE"
             },
         ),
     )
@@ -167,8 +167,10 @@ object BackendPlanner {
             else -> profile.stockGlesHasBc
         }
 
-        val useLowSprites = settings.spriteQuality == SpriteQuality.LOW
-        val useAstcCache = !useLowSprites && !hasNativeBc && settings.astcCache
+        // On non-BC GPUs (Mali/PowerVR/Xclipse), ASTC 4x4 beats raw RGBA8 by 4x VRAM and
+        // gl_layer.c only halves BC1-BC5; SpriteQuality.LOW still uses Factorio's normal-res sprites.
+        val useAstcCache = !hasNativeBc && settings.astcCache
+        val useLowSprites = hasNativeBc && settings.spriteQuality == SpriteQuality.LOW
         val useGlLayer = useLowSprites || useAstcCache || isLtw
 
         val baseEglPath = if (isLtw) paths.libLtw.absolutePath else paths.libEglMesa.absolutePath
@@ -180,6 +182,7 @@ object BackendPlanner {
         env["SDL3_DYNAMIC_API"] = paths.libSdl3Bridge.absolutePath
         env["FACTORIO_SDL_LIBRARY"] = paths.libSdl3.absolutePath
         env["SDL_ANDROID_LOW_LATENCY_AUDIO"] = "0"
+        env["SDL_AUDIO_DEVICE_SAMPLE_FRAMES"] = "2048"
         env["SDL_TOUCH_MOUSE_EVENTS"] = "1"
         env["SDL_MOUSE_TOUCH_EVENTS"] = "0"
         env["MESA_SHADER_CACHE_DIR"] = paths.shaderCache.absolutePath

@@ -11,6 +11,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.view.ViewGroup.MarginLayoutParams
 import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -71,7 +72,9 @@ class LogActivity : FullScreenActivity() {
 
         val rootPanel = panel(this, "Logs") {
             add(tabs, WRAP, WRAP)
-            add(stack(context, Frame.DEEP) { add(scroll, MATCH, MATCH) }, height = 0, weight = 1f)
+            add(stack(context, Frame.DEEP) { add(scroll, MATCH, MATCH) }, height = 0, weight = 1f).apply {
+                (layoutParams as MarginLayoutParams).topMargin = -dpi(FrameTabs.OVERLAP)
+            }
             add(buttonBar(context, "Back", ::finish, refreshBtn, copyBtn))
         }
         setContentView(FrameLayout(this).apply {

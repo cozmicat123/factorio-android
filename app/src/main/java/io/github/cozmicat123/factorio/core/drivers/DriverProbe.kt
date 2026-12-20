@@ -11,6 +11,7 @@ import io.github.cozmicat123.factorio.core.system.LauncherLog
 import io.github.cozmicat123.factorio.core.system.Paths
 import io.github.cozmicat123.factorio.core.system.Settings
 import io.github.cozmicat123.factorio.core.system.Settings.BackendChoice
+import io.github.cozmicat123.factorio.core.system.Settings.SpriteQuality
 import io.github.cozmicat123.factorio.core.system.objects
 import org.json.JSONArray
 import org.json.JSONObject
@@ -133,6 +134,131 @@ object DriverProbe {
 
     fun readRecord(settings: Settings, key: String): Record? =
         settings.driverCheckJson(key)?.let { runCatching { Record.fromJson(it) }.getOrNull() }
+
+    data class Recommendation(
+        val backend: BackendChoice,
+        val customDriverId: String,
+        val resolutionScale: Int,
+        val spriteQuality: SpriteQuality,
+        val lightGraphics: Boolean,
+        val lightLoading: Boolean,
+        val astcCache: Boolean,
+        val fromSpeedTest: Boolean,
+    )
+
+    private const val SPEED_GAME_SHARE = 0.28
+    private const val SPEED_ENOUGH = 0.5
+
+    /**
+     * Fits measured speedtest samples to a linear pixel-cost model (adapted from PocketFoundry
+     * SpeedTest.kt) and picks the finest scale <= DEFAULT_SCALE meeting the 30+ FPS gameplay floor.
+     */
+    fun fitResolution(
+        measured: List<SpeedSample>,
+        nativeW: Int,
+        nativeH: Int,
+        targetFps: Int = 60,
+    ): Pair<Int, Boolean>? {
+        val valid = measured.filter { it.frames > 0 && it.elapsedMs > 0.0 && it.width > 0 && it.height > 0 }
+        if (valid.isEmpty()) return null
+        val fine = valid.maxBy { it.width.toLong() * it.height }
+        val coarse = valid.minBy { it.width.toLong() * it.height }
+        val finePx = fine.width.toLong() * fine.height
+        val coarsePx = coarse.width.toLong() * coarse.height
+        val perMpx = if (finePx == coarsePx) {
+            fine.msPerFrame / (finePx / 1e6)
+        } else {
+            ((fine.msPerFrame - coarse.msPerFrame) / ((finePx - coarsePx) / 1e6)).coerceAtLeast(0.0)
+        }
+        val fixedMs = if (finePx == coarsePx) 0.0 else (fine.msPerFrame - perMpx * finePx / 1e6).coerceAtLeast(0.0)
+        val target = targetFps * SPEED_ENOUGH / SPEED_GAME_SHARE
+        val scales = DisplaySize.SCALES.filter { it <= DisplaySize.DEFAULT_SCALE }
+        for (scale in scales) {
+            val (w, h) = DisplaySize.scaled(nativeW, nativeH, scale)
+            val ms = fixedMs + perMpx * (w.toLong() * h) / 1e6
+            if (ms > 0.0 && 1000.0 / ms >= target) {
+                return scale to false
+            }
+        }
+        return scales.last() to true
+    }
+
+    /** Recommends backend + graphics settings using saved DriverProbe checks when available. */
+    fun recommend(
+        profile: BackendPlanner.DeviceProfile,
+        settings: Settings,
+        installed: List<DriverStore.InstalledDriver>,
+        ramGb: Int,
+        lowRam: Boolean,
+        nativeW: Int,
+        nativeH: Int,
+    ): Recommendation {
+        val defaultChoice = BackendPlanner.defaultBackendFor(profile)
+        val candidates = ArrayList<Pair<BackendChoice, String>>()
+        candidates += defaultChoice to ""
+        if (profile.hasVulkan11 && profile.sdkInt >= 28) {
+            for (drv in installed) {
+                if (drv.vendor == Vendor.UNKNOWN || drv.vendor == profile.vendor) {
+                    candidates += BackendChoice.ZINK_CUSTOM to drv.id
+                }
+            }
+        }
+        if (profile.hasVulkan11 && profile.systemZinkSupported) {
+            candidates += BackendChoice.ZINK_SYSTEM to ""
+        }
+        if (defaultChoice != BackendChoice.LTW_NATIVE) {
+            candidates += BackendChoice.LTW_NATIVE to ""
+        }
+
+        val scored = candidates.map { (choice, customId) ->
+            val rec = readRecord(settings, driverKey(choice, customId.ifBlank { null }))
+            val bestMs = rec?.takeIf { it.passed }?.speed
+                ?.filter { it.frames > 0 && it.elapsedMs > 0.0 }
+                ?.maxByOrNull { it.width.toLong() * it.height }
+                ?.msPerFrame
+            Triple(choice to customId, rec, bestMs)
+        }
+
+        val defaultEntry = scored.first()
+        val chosen = when {
+            defaultEntry.second != null && !defaultEntry.second!!.passed -> {
+                scored.filter { it.second?.passed == true && it.third != null }.minByOrNull { it.third!! }
+                    ?: scored.firstOrNull { it.second == null || it.second!!.passed }
+                    ?: Triple(BackendChoice.LTW_NATIVE to "", null, null)
+            }
+            defaultEntry.third != null -> {
+                scored.filter { it.second?.passed == true && it.third != null }.minByOrNull { it.third!! }
+                    ?: defaultEntry
+            }
+            else -> defaultEntry
+        }
+
+        val (choice, customId) = chosen.first
+        val hasNativeBc = when (choice) {
+            BackendChoice.FREEDRENO_KGSL, BackendChoice.ZINK_CUSTOM, BackendChoice.ZINK_SYSTEM -> true
+            BackendChoice.LTW_ANGLE -> false
+            BackendChoice.LTW_NATIVE -> profile.stockGlesHasBc
+        }
+        val small = lowRam || ramGb <= 4
+        val tier = when {
+            small -> SpriteQuality.LOW
+            ramGb <= 6 -> SpriteQuality.MEDIUM
+            else -> SpriteQuality.HIGH
+        }
+        val fit = chosen.second?.takeIf { it.passed }?.let { fitResolution(it.speed, nativeW, nativeH) }
+        val scale = fit?.first ?: if (small) 65 else DisplaySize.DEFAULT_SCALE
+        val light = (fit?.second ?: false) || small
+        return Recommendation(
+            backend = choice,
+            customDriverId = customId,
+            resolutionScale = scale,
+            spriteQuality = tier,
+            lightGraphics = light,
+            lightLoading = small,
+            astcCache = !hasNativeBc,
+            fromSpeedTest = fit != null,
+        )
+    }
 
     /** Fast (<150ms) Vulkan baseline probe for System Vulkan (Mesa 26.3 VK_KHR_maintenance5 gate). */
     fun probeSystemZink(context: Context): Boolean {
