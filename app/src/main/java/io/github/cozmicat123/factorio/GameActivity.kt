@@ -272,15 +272,18 @@ class GameActivity : FullScreenActivity(scaled = false) {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            return super.dispatchKeyEvent(event)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return super.onKeyDown(keyCode, event)
         }
-        return when (event.action) {
-            KeyEvent.ACTION_DOWN -> SDLActivity.onNativeKeyDown(event.keyCode) || super.dispatchKeyEvent(event)
-            KeyEvent.ACTION_UP -> SDLActivity.onNativeKeyUp(event.keyCode) || super.dispatchKeyEvent(event)
-            else -> super.dispatchKeyEvent(event)
+        return SDLActivity.onNativeKeyDown(keyCode) || super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return super.onKeyUp(keyCode, event)
         }
+        return SDLActivity.onNativeKeyUp(keyCode) || super.onKeyUp(keyCode, event)
     }
 
     override fun onPause() {
