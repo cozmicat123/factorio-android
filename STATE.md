@@ -6,7 +6,7 @@ Stop When: Every Phase 0–2 graphics/runtime defect uncovered in Phase 3 is roo
 ## Setup, Targets & Pins
 - **Repo:** `~/factorio-android` (Trunk-Based `main`, code head `0079cd8`) = `https://github.com/cozmicat123/factorio-android`
 - **Pack / ROM:** `/sdcard/Download/pack-factorio-android.txt` (`./pack.sh`, excludes `KNOWLEDGE.md`).
-- **KNOWLEDGE.md Index (read on demand):** `§1` Maintainer/Target · `§2` Factorio arm64 ELF · `§3` glibc->Bionic ABI · `§4` Upstream Graphics · `§5` PocketFoundry 110-release Pitfalls · `§6` Phase 1 Loader/CI · `§7` Phase 2A–2B Mesa/LTW/Timeline · `§8` Phase 2C UX/Surface · `§9` Phase 2D Mesa 26.3 Zink Gating · `§10` Phase 2E 4-GPU Benchmarks.
+- **KNOWLEDGE.md Index (read on demand):** `§1` Maintainer/Target · `§2` Factorio arm64 ELF · `§3` glibc->Bionic ABI · `§4` Upstream Graphics · `§5` PocketFoundry 110-release Pitfalls · `§6` Phase 1 Loader/CI · `§7` Phase 2A–2B Mesa/LTW/Timeline · `§8` Phase 2C UX/Surface · `§9` Phase 2D Mesa 26.3 Zink Gating · `§10` Phase 2E 4-GPU Benchmarks · `§11` Phase 3A App Shell/JNI.
 - **Hardware:** OnePlus 12 (`CPH2573`, Adreno 750, YAAP Android 17 `SDK 37`, `/dev/kgsl-3d0`, 27W TEC), OnePlus 12R (Adreno 740), Lava Blaze 2 5G (`LXX507`, Mali-G57 MC2 `v9`, 6 GB RAM, `1208x540` @ 90 Hz, `wadb peer`). Testers: POCO X6 Pro (Dark, Mali-G615), Galaxy S22 Ultra (JimVulkan, Xclipse 920), Ahmedoope (Mali-G615, 12 GB).
 - **Submodules & Sources:** `BionicExtras` (`2e8a3741`), `mimalloc` v3.7.2 (`d152301e`, `MI_OPT_ARCH=OFF`), `mojoexec` (`52e770a6`), `MojoSDL` (`b997051f`), `astc-encoder` v5.7.1 (`0affb51a`); Mesa `26.3.2` (`a517285df2`), `MojoLauncher/LTW` (`0d2adfb90f`), Khronos timeline layer (`vulkan-sdk-1.4.370.0`).
 - **Reference Custom Vulkan Drivers:** Turnip `Banners-AIO v27.0.0`, Qualcomm `v886.6` (`vulkan.adr886.so`), `zenithblue-oss/panvk-kbase-android` `v26.3.1` (`Mesa-PanVK-Android-v26.3.1-795ca7ff-adrenotools.zip`), `JimVulkan/mali-panvk` (`Mesa 27.0.0-devel-f434375`), `JimVulkan/radv-xclipse v1.9.5` (`vulkan.radeon.so`).
@@ -34,7 +34,7 @@ Stop When: Every Phase 0–2 graphics/runtime defect uncovered in Phase 3 is roo
 6. Cross-process `Settings.setDriverOptions()` sync `commit = true` (`Settings.kt:39`).
 
 ## Milestones & Log
-- [x] Phase 0 (2026-12-18) · [x] Phase 1 (`50246881709`) · [x] Phase 2 (`50346738289` + `50527419979`, 4-GPU verified)
+- [x] Phase 0 (2026-12-18) · [x] Phase 1 (`50246881709`) · [x] Phase 2 (`50346738289` + `50527419979`, 4-GPU verified) · [x] Phase 3A (`0079cd8`, app shell/storage/audio/JNI built)
 - [ ] Phase 2B: Graphics Backend Hardening & Phase 0–2 Verification (active — aware of Phase 3 head `0079cd8`)
 - [ ] Phase 3B: Android App Shell Final Fixes & Multi-Device Verification
 - [ ] Phase 4: Playable Controls, Input & Lifecycle Polish · [ ] Phase 5: Final Audit, Thermal Endurance & Release

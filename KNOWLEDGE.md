@@ -63,7 +63,7 @@ Last Updated: 2026-12-23 (Kit Audit & Supersession Cleanup — synced through co
 - **Input, Lifecycle, UI & Languages (Phase 3–4):**
   - Filter fake gamepads (require real `AXIS_X/Y` or `AXIS_HAT_X/Y`); coalesce cursor redraws to ~16 ms; inject large blueprints via SDL clipboard (avoids Gboard ANR > 20k chars); auto-show IME only on recent tap/key focus; call `finishAndRemoveTask()` before restarts; keep paused sessions alive via Foreground Service (`specialUse`).
   - Dual controls (Phase 4): Gamepad + Mouse & Keys (WASD stick, sticky Shift/Ctrl, trackpad box, context sets, layout editor) with hardware controller/KB+M auto-hide.
-  - Stack: **C17** native core (minimal C++17 for upstream `astcenc`) + **Kotlin** app shell (JVM 17 target, `minSdk 29`, R8 minification, flat sharp-cornered classic Android Views, zero Compose/Material 3).
+  - Stack: **C17** native core (minimal C++17 for upstream `astcenc`) + **Kotlin** app shell + 4 Java runtime/JNI bridges (JVM 17 target, `minSdk 29`, R8 minification, flat sharp-cornered classic Android Views, zero Compose/Material 3).
 
 ## 6. Phase 1 Build, Loader & CI Ground Truth (Verified 2026-12-18; Updated 2026-12-23)
 - **Pinned submodules (kept untouched):** `third_party/BionicExtras` (`2e8a3741`), `third_party/mimalloc` v3.7.2 (`d152301e`, static, `MI_OVERRIDE=OFF`, `MI_OPT_ARCH=OFF`), `third_party/mojoexec` (`52e770a6`), `third_party/MojoSDL` (`b997051f`, `1315` dynapi entries), `third_party/astc-encoder` v5.7.1 (`0affb51a`).
@@ -110,3 +110,15 @@ Last Updated: 2026-12-23 (Kit Audit & Supersession Cleanup — synced through co
   - **Lava Blaze 2 5G (`LXX507`, Dimensity 6020, Mali-G57 MC2 `Valhall JM v9`, Android 14 / SDK 34):** Stock Vulkan 1.1 gated (`maint5`, `dynamic_rendering`, `nullDescriptor`, `BC no`). `LTW Native GLES 3.2` PASS `1080p 2557f/5786ms`, `720p 4894f/3987ms` + ASTC 4x4 `uploads` PASS (`4096 pieces read right`). `Zink + PanVK v1.7.0 r11` (`4254 MB`, `BC yes`) PASS `720p 148f/1689ms`.
   - **POCO X6 Pro (`2311DRK48G`, Dimensity 8300-Ultra, Mali-G615 MC6 `Valhall CSF v10`, Android 16 / SDK 36):** Stock Vulkan 1.3 gated (`maint5`, `nullDescriptor`, `BC no`). `LTW Native GLES 3.2` PASS `1080p 3907f/2155ms`, `720p 5834f/3019ms` + ASTC 4x4 PASS. `Zink + PanVK v1.7.0 r11` (`8492 MB`, `BC yes`) PASS `720p 737f/2463ms`.
   - **Samsung Galaxy S22 Ultra (`SM-S908B`, Exynos 2200, Xclipse 920, Android 16 / SDK 36):** Stock Vulkan 1.3 gated (`maint5`, `BC some`). `LTW` (stock GLES is already ANGLE) PASS `1080p 6735f/6149ms`, `720p 6488f/7016ms` + ASTC 4x4 PASS. `Zink + RADV Xclipse v1.9.5` (`8256 MB`, `BC yes`) PASS `1080p 1182f/1556ms`, `720p 2591f/1529ms`.
+## 11. Phase 3A: Android App Shell, Storage, Audio & Native JNI Bridge (Verified 2026-12-23, head 0079cd8)
+- **Shipped commits (`906212a..0079cd8`):**
+  - `1c9a276`: Preserve `q8..q15` upper 64 bits in `fa_tls_slow` per AAPCS64.
+  - `8b7b5d7`: Added `native/app_jni/` (`factorio_jni.c`, `xz_jni.c` multithreaded `liblzma`, `factorio_app.map`) + speedtest FBO fix.
+  - `d072c1f`, `54aa282`, `1dde517`: Scaffolded Android app shell, storage, drivers, audio, APK CI, `minSdk 29` lint guards, `Activity.onKeyDown/onKeyUp`.
+  - `154ab7f`: Fixed `MojoSDL` crash, `xz` JNI buffers, `.tar.xz` auto-strip, Banners Wayland filter, Stage & 3-tab `DriverDialog` with native probes.
+  - `c3301ed`: `AAudio` buffer/patches, cross-process prefs, ASTC+Low, speedtest, driver merge, test-backed Recommended.
+  - `0079cd8`: `back -> Escape`, GLES RGTC check, pipelined speedtest, Turnip class, canonical recommend, Vulkan 1.4 gate, dropped `LTW · ANGLE`, Adreno GPU compression.
+- **App layout (`app/src/main/java/io/github/cozmicat123/factorio/`):**
+  - Entrypoints: `LauncherActivity.kt`, isolated `:game` `GameActivity.kt`, `core/game/GameService.kt`.
+  - Core: `core/drivers/{DriverCatalog,DriverProbe,DriverStore,Gpu}.kt`, `core/game/{FactorioConfig,FactorioLogWatch,GameImport,GameService}.kt`, `core/runtime/{BackendPlanner,BootSentinel}.kt` + `{FactorioNative,GLESConstants,GLESProvider,SurfaceViewSurfaceProvider}.java`, `core/saves/{GameFilesProvider,Saves}.kt`, `core/system/{Archives,DisplaySize,Http,LauncherLog,Paths,Phone,Settings,Util}.kt`.
+  - UI & Tests: `ui/kit/` (8 flat-View widgets), `ui/screens/drivers/DriverDialog.kt`, `ui/screens/launcher/{HomeScreen,SettingsScreen,WelcomeScreen,LogActivity}.kt`, `ui/stage/{Blueprint,Factory,Stage}.kt`; JUnit (`app/src/test/`): `BackendPlannerTest.kt` (8), `StorageAndSentinelTest.kt` (7), `FakePrefs.kt`.
