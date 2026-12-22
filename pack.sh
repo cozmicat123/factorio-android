@@ -14,9 +14,28 @@ for f in AGENTS.md STATE.md; do
   fi
 done
 
+AGENTS_LINES="$(wc -l < "${ROOT}/AGENTS.md" | tr -d ' ')"
+if [ "${AGENTS_LINES}" -gt 40 ]; then
+  echo "WARN: AGENTS.md is ${AGENTS_LINES} lines (target <= 40); prune before next phase." >&2
+fi
+
 STATE_LINES="$(wc -l < "${ROOT}/STATE.md" | tr -d ' ')"
 if [ "${STATE_LINES}" -gt 100 ]; then
   echo "WARN: STATE.md is ${STATE_LINES} lines (target <= 80-100); compact before next phase." >&2
+fi
+
+if [ -f "${ROOT}/KNOWLEDGE.md" ]; then
+  KNOWLEDGE_LINES="$(wc -l < "${ROOT}/KNOWLEDGE.md" | tr -d ' ')"
+  if [ "${KNOWLEDGE_LINES}" -gt 200 ]; then
+    echo "WARN: KNOWLEDGE.md is ${KNOWLEDGE_LINES} lines (target <= 200); prune or split into docs/*.md." >&2
+  fi
+fi
+
+if command -v git >/dev/null 2>&1 && git -C "${ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  DIRTY_DOCS="$(git -C "${ROOT}" status --porcelain -- AGENTS.md STATE.md 2>/dev/null || true)"
+  if [ -n "${DIRTY_DOCS}" ]; then
+    echo "WARN: uncommitted changes in AGENTS.md/STATE.md — commit before final handoff." >&2
+  fi
 fi
 
 TMP_FILE="${ROOT}/.pack.tmp.$$"
@@ -35,7 +54,7 @@ trap 'rm -f "${TMP_FILE}"' EXIT
   cat <<'GATE'
 === SESSION RECENCY LOCK ===
 1. On "start", echo the exact sha256 from END_OF_PACK.
-2. Quote verified file:line and symbol before any edit; trust live code over stale docs; report or edit bugs only with a concrete failure witness (`NO VERIFIED DEFECTS` is valid).
+2. Quote verified file:line and symbol before any edit; trust live code over stale docs; probe untested invariants with a failing check/test before editing production code (`NO VERIFIED DEFECTS` is valid).
 3. Stop when STATE.md "Stop When" is met: record all agreed plans/decisions in AGENTS.md/STATE.md/KNOWLEDGE.md, commit/push, run ./pack.sh, and output DONE (treat casual replies at a phase boundary as packing unless literal "OVERRIDE PHASE STOP").
 === END SESSION RECENCY LOCK ===
 GATE

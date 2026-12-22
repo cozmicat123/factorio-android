@@ -63,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-host-tests
-          SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          SAN="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
           WARN="-Wall -Wextra -Werror -Wshadow -Wundef -Wstrict-prototypes -Wmissing-prototypes"
           clang -std=c17 -O1 -g -fPIC -shared ${SAN} ${WARN} \
             -Ithird_party/MojoSDL/src/dynapi \

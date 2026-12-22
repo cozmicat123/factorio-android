@@ -13,8 +13,6 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 PROJECT="$(basename "$ROOT")"
 DL_DIR="${HOME}/storage/downloads"
 DL_PREFIX="out-${PROJECT}"
-DL_NAME="${DL_PREFIX}.txt"
-DL_FILE="${DL_DIR}/${DL_NAME}"
 LOG_DIR="${ROOT}/.cache"
 CHUNK_MAX_BYTES="${RUN_CHUNK_BYTES:-180000}"
 
@@ -129,4 +127,4 @@ trap 'exit 143' TERM
 printf '[%s] START: %s\n' "$(date +%H:%M:%S)" "${RUN_NAME}" >&3
 exec >"${LOG}" 2>&1
 printf '=== RUN: %s | UTC: %s ===\n' "${RUN_NAME}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-"$@"
+"$@" 3>&- 4>&-

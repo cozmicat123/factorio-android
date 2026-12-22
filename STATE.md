@@ -38,4 +38,4 @@ Stop When: Every Phase 0–2 graphics/runtime defect uncovered in Phase 3 is roo
 - [ ] Phase 2B: Graphics Backend Hardening & Phase 0–2 Verification (active — aware of Phase 3 head `0079cd8`)
 - [ ] Phase 3B: Android App Shell Final Fixes & Multi-Device Verification
 - [ ] Phase 4: Playable Controls, Input & Lifecycle Polish · [ ] Phase 5: Final Audit, Thermal Endurance & Release
-- 2026-12-23: Leaned `AGENTS.md` to 27 lines (added `arXiv:2610.30571` code-over-docs precedence & `pipefail` pipe guard), indexed `KNOWLEDGE.md` §1–10 in `STATE.md`, and split pre-Phase-4 work into Phase 2B (graphics backends) -> Phase 3B (6 verified app-shell fixes).
+- 2026-12-23: Full kit audit & hardening — updated `AGENTS.md` (28L, F->P adversarial audit gate + why clauses), `pack.sh` (line caps & dirty-doc guard), `run.sh` (fd leak fix), `KNOWLEDGE.md` (retired 6 live-code contradictions), `native-ci.yml` (strict UBSan on `test_sdl3_bridge`), and split pre-Phase-4 work into Phase 2B -> Phase 3B.
