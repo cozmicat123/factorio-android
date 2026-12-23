@@ -158,7 +158,7 @@ object BackendPlanner {
         val useLowSprites = hasNativeBc && settings.spriteQuality == SpriteQuality.LOW
         // GPU texture compression is enabled only on verified Adreno desktop-GL drivers (never Mali/PanVK or Xclipse).
         val useGpuCompression = canUseGpuCompression(profile, resolved, probeRecord, useLowSprites, useAstcCache)
-        val useGlLayer = useLowSprites || useAstcCache || isLtw
+        val useGlLayer = useLowSprites || useAstcCache
 
         val baseEglPath = if (isLtw) paths.libLtw.absolutePath else paths.libEglMesa.absolutePath
         val eglForMojoExec = if (useGlLayer) paths.libGlLayer.absolutePath else baseEglPath

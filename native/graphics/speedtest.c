@@ -236,12 +236,11 @@ static int bind_fbo_target(GLuint *fbo, GLuint *color_tex, int width, int height
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 
-static void submit_pipelined_frame(GLuint fbo, GLuint sink_fbo, int w, int h, int frame_idx, GLsync *fence_slot) {
-    if (glClientWaitSync && glDeleteSync && *fence_slot) {
-        glClientWaitSync(*fence_slot, GL_SYNC_FLUSH_COMMANDS_BIT, (GLuint64)2000000000ULL);
-        glDeleteSync(*fence_slot);
-        *fence_slot = NULL;
-    }
+#define FENCE_CHUNK_MAX_FRAMES 64
+#define FENCE_CHUNK_MIN_FRAMES 3
+#define FENCE_CHUNK_TARGET_MS 50.0
+
+static void submit_frame_work(GLuint fbo, GLuint sink_fbo, int w, int h, int frame_idx) {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     /* Clear triggers TBDR LOAD_OP_CLEAR (avoiding bogus DRAM unresolve on Mali/Adreno). */
     glClear(GL_COLOR_BUFFER_BIT);
@@ -252,14 +251,10 @@ static void submit_pipelined_frame(GLuint fbo, GLuint sink_fbo, int w, int h, in
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sink_fbo);
         glBlitFramebuffer(0, 0, w, h, 0, 0, 2, 2, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     }
-    if (glFenceSync) {
-        *fence_slot = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    }
-    glFlush();
 }
 
-static void drain_fences(GLsync fences[3]) {
-    for (int i = 0; i < 3; i++) {
+static void drain_fences(GLsync fences[2]) {
+    for (int i = 0; i < 2; i++) {
         if (fences[i]) {
             if (glClientWaitSync) {
                 glClientWaitSync(fences[i], GL_SYNC_FLUSH_COMMANDS_BIT, (GLuint64)2000000000ULL);
@@ -307,7 +302,7 @@ int main(int argc, char **argv) {
     static volatile unsigned speedtest_sink = 0;
     GLuint fbos[3] = {0, 0, 0}, color_texs[3] = {0, 0, 0};
     GLuint sink_fbo = 0, sink_tex = 0;
-    GLsync fences[3] = {NULL, NULL, NULL};
+    GLsync fences[2] = {NULL, NULL};
     if (!bind_fbo_target(&sink_fbo, &sink_tex, 2, 2)) {
         say("no sink offscreen target");
         fa_egl_close(&host);
@@ -329,19 +324,41 @@ int main(int argc, char **argv) {
         glViewport(0, 0, widths[s], heights[s]);
 
         for (int i = 0; i < WARM_UP_FRAMES; i++, frame++) {
-            int cur = i % 3;
-            submit_pipelined_frame(fbos[cur], sink_fbo, widths[s], heights[s], frame, &fences[cur]);
+            submit_frame_work(fbos[i % 3], sink_fbo, widths[s], heights[s], frame);
+            glFlush();
         }
-        drain_fences(fences);
         glFinish();
 
-        double start = now_ms(), elapsed = 0;
-        int frames = 0;
+        /*
+         * Fence in adaptive chunks (up to 64 frames on fast GPUs or ~50ms on slow GPUs)
+         * using two alternating fences: prevents unbounded GPU queue buildup while avoiding
+         * per-frame offscreen submit-batching stalls on Freedreno KGSL.
+         */
+        double start = now_ms(), elapsed = 0, last_fence_ms = start;
+        int frames = 0, since_fence = 0, fslot = 0;
         while (elapsed < MEASURE_MS || frames < MIN_FRAMES) {
             int cur = frames % 3;
-            submit_pipelined_frame(fbos[cur], sink_fbo, widths[s], heights[s], frame++, &fences[cur]);
+            submit_frame_work(fbos[cur], sink_fbo, widths[s], heights[s], frame++);
             frames++;
-            elapsed = now_ms() - start;
+            since_fence++;
+            double now = now_ms();
+            elapsed = now - start;
+            if (since_fence >= FENCE_CHUNK_MAX_FRAMES ||
+                (since_fence >= FENCE_CHUNK_MIN_FRAMES && (now - last_fence_ms) >= FENCE_CHUNK_TARGET_MS)) {
+                if (glFenceSync) {
+                    fences[fslot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                }
+                glFlush();
+                fslot ^= 1;
+                if (glClientWaitSync && glDeleteSync && fences[fslot]) {
+                    glClientWaitSync(fences[fslot], GL_SYNC_FLUSH_COMMANDS_BIT, (GLuint64)2000000000ULL);
+                    glDeleteSync(fences[fslot]);
+                    fences[fslot] = NULL;
+                }
+                since_fence = 0;
+                last_fence_ms = now_ms();
+                elapsed = last_fence_ms - start;
+            }
         }
         drain_fences(fences);
         unsigned char px[16] = {0};

@@ -321,4 +321,41 @@ class BackendPlannerTest {
         val maliPlan = BackendPlanner.plan(maliProfile, settings, p, panvk)
         assertFalse(maliPlan.useGpuCompression)
     }
+
+    @Test
+    fun adrenoLtwBypassesGlLayerUnlessLowSpritesAndDisablesGpuCompression() {
+        val profile = DeviceProfile(
+            vendor = Vendor.ADRENO,
+            renderer = "Adreno (TM) 750",
+            hasKgsl = true,
+            hasVulkan11 = true,
+            stockGlesHasBc = true,
+            systemZinkSupported = false,
+            systemZinkReason = "",
+            sdkInt = 37,
+        )
+        val p = paths()
+        val settings = Settings(FakePrefs())
+        settings.backend = BackendChoice.LTW_NATIVE
+        settings.spriteQuality = SpriteQuality.HIGH
+        settings.setDriverCheckJson(
+            "ltw-native",
+            DriverProbe.Record(passed = true, atlasesOk = true, atlasesCopies = false).toJson(),
+        )
+        val hiPlan = BackendPlanner.plan(profile, settings, p, null)
+        assertEquals(BackendChoice.LTW_NATIVE, hiPlan.resolvedBackend)
+        assertTrue(hiPlan.hasNativeBc)
+        assertFalse(hiPlan.useAstcCache)
+        assertFalse(hiPlan.useLowSprites)
+        assertFalse(hiPlan.useGlLayer)
+        assertFalse(hiPlan.useGpuCompression)
+        assertEquals(p.libLtw.absolutePath, hiPlan.eglLibraryForMojoExec)
+
+        settings.spriteQuality = SpriteQuality.LOW
+        val lowPlan = BackendPlanner.plan(profile, settings, p, null)
+        assertTrue(lowPlan.useLowSprites)
+        assertTrue(lowPlan.useGlLayer)
+        assertEquals(p.libGlLayer.absolutePath, lowPlan.eglLibraryForMojoExec)
+        assertEquals("1", lowPlan.env["FA_GL_LAYER_HALF"])
+    }
 }
