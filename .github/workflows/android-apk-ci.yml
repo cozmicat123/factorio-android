@@ -24,6 +24,7 @@ env:
   MESA_SHA256: 'a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
   LTW_REPO: 'https://github.com/MojoLauncher/LTW.git'
   LTW_REF: 'ec0e899247bf79e93159c9e63e01cad2a54449d4'
+  LTW_NDK_VERSION: '28.2.13676358'
   VEL_REPO: 'https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git'
   VEL_TAG: 'vulkan-sdk-1.4.370.0'
 
@@ -56,7 +57,7 @@ jobs:
           MESA_HASH="$(cat patches/mesa/*.patch patches/timeline/*.patch scripts/graphics/build-mesa.sh scripts/graphics/mesa-android.crossfile scripts/graphics/build-timeline.sh | sha256sum | awk '{print substr($1,1,16)}')"
           LTW_HASH="$(cat patches/ltw/*.patch scripts/graphics/build-ltw.sh | sha256sum | awk '{print substr($1,1,16)}')"
           echo "mesa_key=mesa-${MESA_VERSION}-timeline-${VEL_TAG}-${NDK_VER}-${MESA_HASH}" >> "$GITHUB_OUTPUT"
-          echo "ltw_key=ltw-${LTW_REF:0:10}-${NDK_VER}-${LTW_HASH}" >> "$GITHUB_OUTPUT"
+          echo "ltw_key=ltw-${LTW_REF:0:10}-${LTW_NDK_VERSION}-${LTW_HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached Mesa + timeline artifacts
         id: mesa-cache
@@ -101,11 +102,17 @@ jobs:
         if: steps.ltw-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
+          LTW_NDK="${ANDROID_HOME}/ndk/${LTW_NDK_VERSION}"
+          if [ ! -d "${LTW_NDK}" ]; then
+            SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+            yes | "${SDKM}" --licenses > /dev/null || true
+            "${SDKM}" "ndk;${LTW_NDK_VERSION}" > /dev/null
+          fi
           mkdir -p "$RUNNER_TEMP/src"
           git clone "${LTW_REPO}" "$RUNNER_TEMP/src/LTW"
           git -C "$RUNNER_TEMP/src/LTW" checkout "${LTW_REF}"
           mkdir -p out/ltw
-          bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" out/ltw
+          ANDROID_NDK_HOME="${LTW_NDK}" bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" out/ltw
 
       - name: Build native Android ARM64 libraries (CMake + NDK)
         run: |

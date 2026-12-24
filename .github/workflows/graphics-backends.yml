@@ -32,6 +32,7 @@ env:
   MESA_SHA256: 'a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
   LTW_REPO: 'https://github.com/MojoLauncher/LTW.git'
   LTW_REF: 'ec0e899247bf79e93159c9e63e01cad2a54449d4'
+  LTW_NDK_VERSION: '28.2.13676358'
   VEL_REPO: 'https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git'
   VEL_TAG: 'vulkan-sdk-1.4.370.0'
 
@@ -179,10 +180,9 @@ jobs:
         id: key
         run: |
           set -euo pipefail
-          NDK_VER="$(basename "${ANDROID_NDK_HOME}")"
           KEY_HASH="$(cat patches/ltw/*.patch scripts/graphics/build-ltw.sh | sha256sum | awk '{print substr($1,1,16)}')"
-          echo "artifact_key=ltw-${LTW_REF:0:10}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
-          echo "ccache_key=ccache-ltw-${LTW_REF:0:10}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
+          echo "artifact_key=ltw-${LTW_REF:0:10}-${LTW_NDK_VERSION}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
+          echo "ccache_key=ccache-ltw-${LTW_REF:0:10}-${LTW_NDK_VERSION}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached libltw.so
         id: artifact-cache
@@ -208,12 +208,18 @@ jobs:
         if: steps.artifact-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
+          LTW_NDK="${ANDROID_HOME}/ndk/${LTW_NDK_VERSION}"
+          if [ ! -d "${LTW_NDK}" ]; then
+            SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+            yes | "${SDKM}" --licenses > /dev/null || true
+            "${SDKM}" "ndk;${LTW_NDK_VERSION}" > /dev/null
+          fi
           mkdir -p "$RUNNER_TEMP/src/LTW" out/ltw
           git init -q "$RUNNER_TEMP/src/LTW"
           git -C "$RUNNER_TEMP/src/LTW" remote add origin "${LTW_REPO}"
           git -C "$RUNNER_TEMP/src/LTW" fetch -q --depth 1 origin "${LTW_REF}"
           git -C "$RUNNER_TEMP/src/LTW" checkout -q --detach FETCH_HEAD
-          bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" out/ltw
+          ANDROID_NDK_HOME="${LTW_NDK}" bash scripts/graphics/build-ltw.sh "$RUNNER_TEMP/src/LTW" out/ltw
 
       - name: Audit libltw.so ELF (16KB align, NX, no TEXTREL, symbols)
         run: |
