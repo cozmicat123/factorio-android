@@ -23,7 +23,7 @@ env:
   MESA_URL: 'https://archive.mesa3d.org/mesa-26.3.2.tar.xz'
   MESA_SHA256: 'a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
   LTW_REPO: 'https://github.com/MojoLauncher/LTW.git'
-  LTW_REF: '0d2adfb90f25dba459f6281c0170df09b4f49e8f'
+  LTW_REF: 'ec0e899247bf79e93159c9e63e01cad2a54449d4'
   VEL_REPO: 'https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git'
   VEL_TAG: 'vulkan-sdk-1.4.370.0'
 

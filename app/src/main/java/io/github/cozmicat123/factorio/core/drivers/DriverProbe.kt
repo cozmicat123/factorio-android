@@ -323,7 +323,8 @@ object DriverProbe {
 
         val env = baseProbeEnv(paths)
         env["FA_EGL_LIBRARY"] = if (isLtw) paths.libLtw.absolutePath else paths.libEglMesa.absolutePath
-        env["FA_GLES_CONTEXT"] = if (isLtw) "1" else "0"
+        // LTW@ec0e899+ translates desktop OpenGL 3.3 Core to GLES 3.2..3.0 internally.
+        env["FA_GLES_CONTEXT"] = "0"
 
         var useBypass = !isLtw
         if (isKgsl) {

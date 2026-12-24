@@ -190,6 +190,9 @@ class BackendPlannerTest {
 
         val plan = BackendPlanner.plan(profile, settings, p, null)
         assertEquals(BackendChoice.LTW_NATIVE, plan.resolvedBackend)
+        assertFalse(plan.forceGlesContext)
+        assertEquals(0, plan.glesMajorVersion)
+        assertTrue(plan.useGlesRoute)
         assertTrue(plan.useAstcCache)
         assertFalse(plan.useLowSprites)
         assertTrue(plan.env.containsKey("FA_GL_LAYER_ASTC"))
@@ -201,7 +204,7 @@ class BackendPlannerTest {
             settings = settings,
             paths = p,
             cacheMakerId = plan.cacheMakerId,
-            useGlesRoute = plan.forceGlesContext,
+            useGlesRoute = plan.useGlesRoute,
             hasNativeBc = plan.hasNativeBc,
             useAstcLayer = plan.useAstcCache,
             useLowLayer = plan.useLowSprites,

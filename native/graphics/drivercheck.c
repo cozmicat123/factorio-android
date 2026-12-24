@@ -567,8 +567,10 @@ static int draw_cells(Drawn *drawn, int gles_mode) {
     bc1_block(corner, WHITE, BLACK, pattern);
     bc1_block(opposite, RED, CYAN, reversed);
     bc1_block(small, RED, GREEN, pattern);
+    const char *gl_ver = (const char *)glGetString(GL_VERSION);
+    int is_ltw = gl_ver && strstr(gl_ver, "OpenLTW") != NULL;
     int s3tc = has_extension("GL_EXT_texture_compression_s3tc");
-    int rgtc = !gles_mode ||
+    int rgtc = (!gles_mode && !is_ltw) ||
                has_extension("GL_EXT_texture_compression_rgtc") ||
                has_extension("GL_ARB_texture_compression_rgtc");
     GLuint mipmapped_texture = s3tc ? mipmapped(corner, opposite, small) : 0;

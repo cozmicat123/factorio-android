@@ -17,8 +17,8 @@ import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import git.artdeell.mojoexec.MojoExec
 import git.mojo.sdl.SDL
-import git.mojo.sdl.SDLActivity
-import git.mojo.sdl.SDLClipboard
+import git.mojo.sdl.SDLSubsystem
+import git.mojo.sdl.input.SDLClipboard
 import io.github.cozmicat123.factorio.core.drivers.DriverCatalog.Vendor
 import io.github.cozmicat123.factorio.core.drivers.DriverStore
 import io.github.cozmicat123.factorio.core.drivers.Gpu
@@ -57,7 +57,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == GameService.BROADCAST_QUIT) {
                 LauncherLog.write(paths.launcherLog, "Quit requested from notification")
-                runCatching { SDLActivity.nativeSendQuit() }
+                runCatching { SDL.nativeSendQuit() }
                 window.decorView.postDelayed({ finishAndExit(0) }, 4000)
             }
         }
@@ -96,7 +96,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
             settings = settings,
             paths = paths,
             cacheMakerId = plan.cacheMakerId,
-            useGlesRoute = plan.forceGlesContext,
+            useGlesRoute = plan.useGlesRoute,
             hasNativeBc = plan.hasNativeBc,
             useAstcLayer = plan.useAstcCache,
             useLowLayer = plan.useLowSprites,
@@ -150,15 +150,13 @@ class GameActivity : FullScreenActivity(scaled = false) {
             return
         }
 
-        // Initialize MojoSDL and register every static callback field (MojoSDL invokes
-        // cursorCallback and grabListener without null checks in SDLActivity.java:157,200,206).
-        SDL.initialize()
-        SDL.setContext(this)
-        SDL.setupJNI()
-        SDLActivity.setCursorCallback { /* cursor bitmap updated; Phase 4 draws cursor overlay */ }
-        SDLActivity.setCursorWarpCallback { _, _ -> }
-        SDLActivity.setGrabListener { /* relative mouse grab state; Phase 4 wires pointer capture */ }
-        SDLActivity.setClipboard(object : SDLClipboard {
+        // Initialize MojoSDL subsystems and register static callbacks before the surface arrives.
+        SDLSubsystem.initialize()
+        SDLSubsystem.setupAllSubsystems(this)
+        SDL.setCursorChangeCallback { /* cursor bitmap updated; Phase 4 draws cursor overlay */ }
+        SDL.setCursorWarpCallback { _, _ -> }
+        SDL.setGrabListener { /* relative mouse grab state; Phase 4 wires pointer capture */ }
+        SDL.setClipboardHandler(object : SDLClipboard {
             override fun getClipboardString(): String = runCatching {
                 val cm = getSystemService(ClipboardManager::class.java)
                 val clip = cm?.primaryClip
@@ -180,20 +178,20 @@ class GameActivity : FullScreenActivity(scaled = false) {
             renderHeight,
             object : SurfaceViewSurfaceProvider.SurfaceCallback {
                 override fun onSurfaceAvailable(surface: Surface, width: Int, height: Int) {
-                    SDLActivity.setNativeSurface(surface)
-                    SDLActivity.nativeSetScreenResolution(renderWidth, renderHeight, renderWidth, renderHeight, 1.0f, refreshRate)
-                    SDLActivity.onNativeSurfaceCreated()
-                    SDLActivity.onNativeSurfaceChanged()
+                    SDL.setNativeSurface(surface)
+                    SDL.nativeSetScreenResolution(renderWidth, renderHeight, renderWidth, renderHeight, 1.0f, refreshRate)
+                    SDL.onNativeSurfaceCreated()
+                    SDL.onNativeSurfaceChanged()
                     startGameOnce(loadSavePath)
                 }
 
                 override fun onSurfaceResized(width: Int, height: Int) {
-                    SDLActivity.nativeSetScreenResolution(renderWidth, renderHeight, renderWidth, renderHeight, 1.0f, refreshRate)
-                    SDLActivity.onNativeResize()
+                    SDL.nativeSetScreenResolution(renderWidth, renderHeight, renderWidth, renderHeight, 1.0f, refreshRate)
+                    SDL.onNativeResize()
                 }
 
                 override fun onSurfaceDestroyed() {
-                    SDLActivity.onNativeSurfaceDestroyed()
+                    SDL.onNativeSurfaceDestroyed()
                 }
             },
         )
@@ -206,15 +204,15 @@ class GameActivity : FullScreenActivity(scaled = false) {
             val y = (event.y / vh) * renderHeight
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false)
-                    SDLActivity.onNativeMouseButton(1, 1)
+                    SDL.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false)
+                    SDL.onNativeMouseButton(1, 1)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false)
+                    SDL.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false)
-                    SDLActivity.onNativeMouseButton(1, 0)
+                    SDL.onNativeMouse(0, MotionEvent.ACTION_MOVE, x, y, false)
+                    SDL.onNativeMouseButton(1, 0)
                 }
             }
             true
@@ -227,8 +225,8 @@ class GameActivity : FullScreenActivity(scaled = false) {
         setContentView(root)
         onBack {
             if (gameThreadStarted) {
-                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE)
-                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE)
+                SDL.onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE)
+                SDL.onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE)
             }
             true
         }
@@ -267,7 +265,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
         }.toTypedArray()
 
         thread(name = "fa-main") {
-            SDLActivity.nativeInitMainThread()
+            SDL.nativeInitMainThread()
             val rc = FactorioNative.nativeRunFactorio(
                 paths.gameBinary.absolutePath,
                 paths.libBionicExtras.absolutePath,
@@ -282,20 +280,20 @@ class GameActivity : FullScreenActivity(scaled = false) {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             return super.onKeyDown(keyCode, event)
         }
-        return SDLActivity.onNativeKeyDown(keyCode) || super.onKeyDown(keyCode, event)
+        return SDL.onNativeKeyDown(keyCode) || super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             return super.onKeyUp(keyCode, event)
         }
-        return SDLActivity.onNativeKeyUp(keyCode) || super.onKeyUp(keyCode, event)
+        return SDL.onNativeKeyUp(keyCode) || super.onKeyUp(keyCode, event)
     }
 
     override fun onPause() {
         super.onPause()
         if (gameThreadStarted && settings.pauseInBackground) {
-            runCatching { SDLActivity.nativePause() }
+            runCatching { SDL.nativePause() }
         }
         GameService.start(this, paused = true)
     }
@@ -303,7 +301,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
     override fun onResume() {
         super.onResume()
         if (gameThreadStarted && settings.pauseInBackground) {
-            runCatching { SDLActivity.nativeResume() }
+            runCatching { SDL.nativeResume() }
         }
         GameService.start(this, paused = false)
     }

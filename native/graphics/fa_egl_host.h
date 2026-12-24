@@ -285,7 +285,7 @@ static void *fa_mojoexec_preload_if_requested(const char *egl_path, int gles_mod
     if (set_dir && native_dir && native_dir[0]) {
         set_dir(env, NULL, (jstring)native_dir);
     }
-    if (prep_egl && prep_egl(env, NULL, (jstring)egl_path, JNI_TRUE, gles_mode ? JNI_TRUE : JNI_FALSE, 3)) {
+    if (prep_egl && prep_egl(env, NULL, (jstring)egl_path, JNI_TRUE, gles_mode ? JNI_TRUE : JNI_FALSE, gles_mode ? 3 : 0)) {
         return mojoexec_acq_egl_handle();
     }
     return NULL;
