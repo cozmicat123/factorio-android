@@ -22,7 +22,6 @@ typedef enum fa_backend {
     FA_BACKEND_ZINK_CUSTOM,
     FA_BACKEND_FREEDRENO_KGSL,
     FA_BACKEND_LTW_NATIVE,
-    FA_BACKEND_LTW_ANGLE,
 } fa_backend_t;
 
 /*
@@ -30,7 +29,7 @@ typedef enum fa_backend {
  * Upstream Mesa 26.2.0+ (MR !41729, commits cac48876/41a3213d/8dd2f46b)
  * requires VK_KHR_maintenance5 in Zink's gl21_baseline alongside
  * maintenance1, create_renderpass2, dynamic_rendering, descriptor_update_template,
- * timelineSemaphore (unless VK_LAYER_KHRONOS_timeline_semaphore is enabled),
+ * native timelineSemaphore,
  * and robustness2.nullDescriptor.
  */
 typedef struct fa_zink_vk_caps {
@@ -52,7 +51,6 @@ typedef struct fa_device_caps {
     bool has_vulkan_11;
     bool has_gles_30;
     bool has_kgsl_node;
-    bool has_angle;
     fa_zink_vk_caps_t system_vulkan;
 } fa_device_caps_t;
 
@@ -67,9 +65,7 @@ typedef struct fa_driver_meta {
 typedef struct fa_graphics_config {
     fa_backend_t backend;
     bool use_custom_vulkan;
-    bool use_angle;
     bool use_qgl_config;
-    bool use_timeline_layer;
     bool use_astc_cache;
     bool use_low_sprites;
     bool use_gpu_compression;
@@ -111,7 +107,6 @@ typedef struct fa_speed_sample {
 typedef struct fa_drivercheck_summary {
     bool has_fault;
     char fault_line[160];
-    bool needs_timelines;
     bool needs_opengl33_override;
     bool zink_gated_off;
     char zink_gate_reason[256];
@@ -135,10 +130,9 @@ const char *fa_gpu_vendor_name(fa_gpu_vendor_t vendor);
 const char *fa_backend_name(fa_backend_t backend);
 
 /* Mesa 26.3+ Zink Vulkan baseline check (for system or loaded custom Vulkan driver) */
-fa_gate_result_t fa_zink_check_vk_caps(const fa_zink_vk_caps_t *vk,
-                                       bool allow_timeline_layer);
+fa_gate_result_t fa_zink_check_vk_caps(const fa_zink_vk_caps_t *vk);
 
-/* Backend compatibility check (Mali is never blocked from Zink or ANGLE) */
+/* Backend compatibility check (only Freedreno KGSL is Adreno-only) */
 fa_gate_result_t fa_backend_check(fa_backend_t backend, const fa_device_caps_t *caps);
 
 /* AdrenoTools driver .zip path, meta.json, soname & ELF64 validation */
@@ -155,9 +149,7 @@ fa_gate_result_t fa_graphics_sanitize_config(fa_graphics_config_t *cfg,
                                              const fa_device_caps_t *caps);
 bool fa_graphics_needs_gl_layer(const fa_graphics_config_t *cfg);
 
-/* Driver-check extension-hiding ladder & log/speedtest parsers */
-size_t fa_drivercheck_hide_step_count(void);
-const char *fa_drivercheck_hide_step(size_t step_index);
+/* Driver-check log & speedtest parser */
 void fa_drivercheck_parse_log(const char *log_text, fa_drivercheck_summary_t *out);
 
 #ifdef __cplusplus

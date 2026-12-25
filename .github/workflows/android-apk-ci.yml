@@ -25,8 +25,6 @@ env:
   LTW_REPO: 'https://github.com/MojoLauncher/LTW.git'
   LTW_REF: 'ec0e899247bf79e93159c9e63e01cad2a54449d4'
   LTW_NDK_VERSION: '28.2.13676358'
-  VEL_REPO: 'https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git'
-  VEL_TAG: 'vulkan-sdk-1.4.370.0'
 
 jobs:
   build-and-verify-apk:
@@ -54,16 +52,16 @@ jobs:
         run: |
           set -euo pipefail
           NDK_VER="$(basename "${ANDROID_NDK_HOME}")"
-          MESA_HASH="$(cat patches/mesa/*.patch patches/timeline/*.patch scripts/graphics/build-mesa.sh scripts/graphics/mesa-android.crossfile scripts/graphics/build-timeline.sh | sha256sum | awk '{print substr($1,1,16)}')"
+          MESA_HASH="$(cat patches/mesa/*.patch scripts/graphics/build-mesa.sh scripts/graphics/mesa-android.crossfile | sha256sum | awk '{print substr($1,1,16)}')"
           LTW_HASH="$(cat patches/ltw/*.patch scripts/graphics/build-ltw.sh | sha256sum | awk '{print substr($1,1,16)}')"
-          echo "mesa_key=mesa-${MESA_VERSION}-timeline-${VEL_TAG}-${NDK_VER}-${MESA_HASH}" >> "$GITHUB_OUTPUT"
+          echo "mesa_key=mesa-${MESA_VERSION}-${NDK_VER}-${MESA_HASH}" >> "$GITHUB_OUTPUT"
           echo "ltw_key=ltw-${LTW_REF:0:10}-${LTW_NDK_VERSION}-${LTW_HASH}" >> "$GITHUB_OUTPUT"
 
-      - name: Restore cached Mesa + timeline artifacts
+      - name: Restore cached Mesa artifacts
         id: mesa-cache
         uses: actions/cache@v5
         with:
-          path: out/mesa-timeline
+          path: out/mesa
           key: ${{ steps.keys.outputs.mesa_key }}
 
       - name: Restore cached patched LTW artifact
@@ -85,7 +83,7 @@ jobs:
             echo "$RUNNER_TEMP/meson-venv/bin" >> "$GITHUB_PATH"
           fi
 
-      - name: Build Mesa 26.3.2 + timeline layer (only on cache miss)
+      - name: Build Mesa 26.3.2 (only on cache miss)
         if: steps.mesa-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
@@ -93,10 +91,8 @@ jobs:
           curl -fLsS --retry 3 -o "$RUNNER_TEMP/src/mesa.tar.xz" "${MESA_URL}"
           echo "${MESA_SHA256}  $RUNNER_TEMP/src/mesa.tar.xz" | sha256sum -c -
           tar -xf "$RUNNER_TEMP/src/mesa.tar.xz" -C "$RUNNER_TEMP/src"
-          git clone --depth 1 --branch "${VEL_TAG}" "${VEL_REPO}" "$RUNNER_TEMP/src/Vulkan-ExtensionLayer"
-          mkdir -p out/mesa-timeline
-          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
-          bash scripts/graphics/build-timeline.sh "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
+          mkdir -p out/mesa
+          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa
 
       - name: Build patched LTW (only on cache miss)
         if: steps.ltw-cache.outputs.cache-hit != 'true'
@@ -139,9 +135,8 @@ jobs:
           # Rename native probe executables as lib*.so so Android extracts them into nativeLibraryDir
           cp "build-android-arm64/bin/fa-drivercheck" "${DST}/libfa_drivercheck.so"
           cp "build-android-arm64/bin/fa-speedtest" "${DST}/libfa_speedtest.so"
-          cp out/mesa-timeline/libEGL_mesa.so "${DST}/libEGL_mesa.so"
-          cp out/mesa-timeline/libgallium_dri.so "${DST}/libgallium_dri.so"
-          cp out/mesa-timeline/libVkLayer_khronos_timeline_semaphore.so "${DST}/libVkLayer_khronos_timeline_semaphore.so"
+          cp out/mesa/libEGL_mesa.so "${DST}/libEGL_mesa.so"
+          cp out/mesa/libgallium_dri.so "${DST}/libgallium_dri.so"
           cp out/ltw/libltw.so "${DST}/libltw.so"
           ls -lh "${DST}"
 
@@ -165,11 +160,10 @@ jobs:
             exit 1
           fi
 
-      - name: Verify 16 KB zipalign & manifest invariants (no android:isGame)
+      - name: Verify 16 KB zipalign on Debug & Release APKs
         run: |
           set -euo pipefail
           ZIPALIGN="${ANDROID_HOME}/build-tools/36.0.0/zipalign"
-          AAPT2="${ANDROID_HOME}/build-tools/36.0.0/aapt2"
           DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
           RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           test -f "${DEBUG_APK}"
@@ -179,13 +173,6 @@ jobs:
           "${ZIPALIGN}" -c -P 16 -v 4 "${DEBUG_APK}" > /dev/null
           "${ZIPALIGN}" -c -P 16 -v 4 "${RELEASE_APK}" > /dev/null
           echo "16 KB zipalign verified on debug & R8 release APKs."
-
-          BADGING="$("${AAPT2}" dump badging "${DEBUG_APK}")"
-          if grep -qiE 'isGame|appCategory' <<< "${BADGING}"; then
-            echo "ERROR: APK manifest unexpectedly contains isGame/appCategory"
-            exit 1
-          fi
-          echo "Manifest invariant verified: zero isGame/appCategory."
 
       - name: Upload Debug & Release APKs
         uses: actions/upload-artifact@v7

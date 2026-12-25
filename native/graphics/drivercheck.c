@@ -918,9 +918,7 @@ static int run_zink_preflight(int explicit_probe) {
         say("zink gated off: no Vulkan physical device available");
         return 2;
     }
-    const char *layers = getenv("VK_INSTANCE_LAYERS");
-    const bool has_tl_layer = layers && strstr(layers, "VK_LAYER_KHRONOS_timeline_semaphore") != NULL;
-    fa_gate_result_t res = fa_zink_check_vk_caps(&caps, explicit_probe ? true : has_tl_layer);
+    fa_gate_result_t res = fa_zink_check_vk_caps(&caps);
     if (res.status == FA_GATE_REJECT) {
         say("zink gated off: %s", res.reason);
         return 2;

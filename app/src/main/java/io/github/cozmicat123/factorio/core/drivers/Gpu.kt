@@ -43,7 +43,7 @@ object Gpu {
                       "ASTC".takeIf { _ -> "GL_KHR_texture_compression_astc_ldr" in it.extensions })
     }.orEmpty()
 
-    /** The timeline semaphores Zink needs came with Vulkan 1.2, and Khronos's layer adds them. */
+    /** Mesa 26.3 Zink requires Vulkan 1.1+ plus maintenance5, dynamic rendering, and native timeline semaphores. */
     fun hasVulkan(context: Context) =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1)
 

@@ -6,7 +6,6 @@ on:
     paths:
       - 'patches/mesa/**'
       - 'patches/ltw/**'
-      - 'patches/timeline/**'
       - 'scripts/graphics/**'
       - '.github/workflows/graphics-backends.yml'
   pull_request:
@@ -14,7 +13,6 @@ on:
     paths:
       - 'patches/mesa/**'
       - 'patches/ltw/**'
-      - 'patches/timeline/**'
       - 'scripts/graphics/**'
       - '.github/workflows/graphics-backends.yml'
   workflow_dispatch:
@@ -33,11 +31,9 @@ env:
   LTW_REPO: 'https://github.com/MojoLauncher/LTW.git'
   LTW_REF: 'ec0e899247bf79e93159c9e63e01cad2a54449d4'
   LTW_NDK_VERSION: '28.2.13676358'
-  VEL_REPO: 'https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git'
-  VEL_TAG: 'vulkan-sdk-1.4.370.0'
 
 jobs:
-  build-mesa-and-timeline:
+  build-mesa:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -50,16 +46,16 @@ jobs:
         run: |
           set -euo pipefail
           NDK_VER="$(basename "${ANDROID_NDK_HOME}")"
-          KEY_HASH="$(cat patches/mesa/*.patch patches/timeline/*.patch scripts/graphics/build-mesa.sh scripts/graphics/mesa-android.crossfile scripts/graphics/build-timeline.sh | sha256sum | awk '{print substr($1,1,16)}')"
-          echo "artifact_key=mesa-${MESA_VERSION}-timeline-${VEL_TAG}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
+          KEY_HASH="$(cat patches/mesa/*.patch scripts/graphics/build-mesa.sh scripts/graphics/mesa-android.crossfile | sha256sum | awk '{print substr($1,1,16)}')"
+          echo "artifact_key=mesa-${MESA_VERSION}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
           echo "ccache_key=ccache-mesa-${MESA_VERSION}-${NDK_VER}-${KEY_HASH}" >> "$GITHUB_OUTPUT"
           echo "ccache_prefix=ccache-mesa-${MESA_VERSION}-${NDK_VER}-" >> "$GITHUB_OUTPUT"
 
-      - name: Restore cached built Mesa + timeline artifacts
+      - name: Restore cached built Mesa artifacts
         id: artifact-cache
         uses: actions/cache@v5
         with:
-          path: out/mesa-timeline
+          path: out/mesa
           key: ${{ steps.key.outputs.artifact_key }}
 
       - name: Restore ccache
@@ -84,7 +80,7 @@ jobs:
           echo "$RUNNER_TEMP/meson-venv/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/meson-venv/bin/meson" --version
 
-      - name: Fetch & verify pinned Mesa 26.3.2 and Vulkan-ExtensionLayer
+      - name: Fetch & verify pinned Mesa 26.3.2
         if: steps.artifact-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
@@ -93,33 +89,27 @@ jobs:
           echo "${MESA_SHA256}  $RUNNER_TEMP/src/mesa-${MESA_VERSION}.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/src/mesa-${MESA_VERSION}.tar.xz" -C "$RUNNER_TEMP/src"
 
-          git init -q "$RUNNER_TEMP/src/Vulkan-ExtensionLayer"
-          git -C "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" remote add origin "${VEL_REPO}"
-          git -C "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" fetch -q --depth 1 origin tag "${VEL_TAG}"
-          git -C "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" checkout -q --detach FETCH_HEAD
-
-      - name: Build Mesa 26.3.2 (zink + freedreno KGSL) & Khronos timeline layer
+      - name: Build Mesa 26.3.2 (zink + freedreno KGSL)
         if: steps.artifact-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          mkdir -p out/mesa-timeline
+          mkdir -p out/mesa
           ccache -z || true
-          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
-          bash scripts/graphics/build-timeline.sh "$RUNNER_TEMP/src/Vulkan-ExtensionLayer" "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa-timeline
+          bash scripts/graphics/build-mesa.sh "$RUNNER_TEMP/src/mesa-${MESA_VERSION}" out/mesa
           ccache -s || true
 
-      - name: Audit Mesa & timeline ELF binaries (16KB align, NX, no TEXTREL, clean symbols)
+      - name: Audit Mesa ELF binaries (16KB align, NX, no TEXTREL, clean symbols)
         run: |
           set -euo pipefail
           READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           OBJDUMP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
           NM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          OUT="out/mesa-timeline"
+          OUT="out/mesa"
           ls -lh "${OUT}"
           sha256sum "${OUT}"/*.so > "${OUT}/SHA256SUMS.txt"
           cat "${OUT}/SHA256SUMS.txt"
 
-          for f in libEGL_mesa.so libgallium_dri.so libVkLayer_khronos_timeline_semaphore.so; do
+          for f in libEGL_mesa.so libgallium_dri.so; do
             path="${OUT}/${f}"
             test -f "${path}"
             echo "=== AUDIT ${f} ==="
@@ -151,21 +141,17 @@ jobs:
             echo "ERROR: unexpected arc4random_buf in libEGL_mesa.so"
             exit 1
           fi
-          # Verify MojoExec Vulkan hook & Factorio Zink patches are present in libgallium_dri.so
+          # Verify MojoExec Vulkan hook & Mesa version in libgallium_dri.so
           dri_strs=$(strings "${OUT}/libgallium_dri.so")
           grep -q 'libmjlvlk.so' <<< "${dri_strs}"
-          grep -q 'ZINK_HIDE_EXTENSIONS' <<< "${dri_strs}"
           grep -q 'Mesa 26.3.2' <<< "${dri_strs}"
-          # Verify timeline layer entrypoints
-          tl_syms=$("${NM}" -D --defined-only "${OUT}/libVkLayer_khronos_timeline_semaphore.so")
-          grep -q 'vkGetInstanceProcAddr' <<< "${tl_syms}"
-          echo "All Mesa + timeline ELF audits passed."
+          echo "All Mesa ELF audits passed."
 
-      - name: Upload Mesa + timeline artifacts
+      - name: Upload Mesa artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: graphics-mesa-timeline-arm64
-          path: out/mesa-timeline/
+          name: graphics-mesa-arm64
+          path: out/mesa/
           if-no-files-found: error
 
   build-ltw:

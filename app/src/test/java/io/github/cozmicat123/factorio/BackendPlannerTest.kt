@@ -48,7 +48,8 @@ class BackendPlannerTest {
         assertEquals("0", plan.env["SDL_ANDROID_LOW_LATENCY_AUDIO"])
         assertEquals("2048", plan.env["SDL_AUDIO_DEVICE_SAMPLE_FRAMES"])
         assertEquals("1", plan.env["FACTORIO_LOADER_LOG"])
-        assertEquals("1", plan.env["POCKETFOUNDRY_DETAILED_LOGS"])
+        assertEquals("1", plan.env["MESA_DEBUG"])
+        assertEquals("debug", plan.env["EGL_LOG_LEVEL"])
         assertFalse(plan.useGlLayer)
     }
 

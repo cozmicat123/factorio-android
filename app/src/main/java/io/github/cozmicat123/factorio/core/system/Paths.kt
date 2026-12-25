@@ -37,7 +37,6 @@ class Paths(val files: File, val cache: File, val nativeLibs: File) {
     // Imported / downloaded AdrenoTools Vulkan driver packages + Vulkan layer manifests.
     val drivers = File(files, "drivers")
     val driverStaging = File(files, "driver.importing")
-    val vkLayers = File(files, "vk-layers")
     val qglConfig = File(files, "qgl_config.txt")
 
     // Separate launcher lifecycle log + 2-crash boot sentinel (zero live stdout piping).
@@ -57,7 +56,6 @@ class Paths(val files: File, val cache: File, val nativeLibs: File) {
     val libGlLayer = File(nativeLibs, "libfactorio_gl_layer.so")
     val libEglMesa = File(nativeLibs, "libEGL_mesa.so")
     val libLtw = File(nativeLibs, "libltw.so")
-    val libTimelineLayer = File(nativeLibs, "libVkLayer_khronos_timeline_semaphore.so")
     val binDriverCheck = File(nativeLibs, "libfa_drivercheck.so")
     val binSpeedTest = File(nativeLibs, "libfa_speedtest.so")
 
@@ -68,7 +66,6 @@ class Paths(val files: File, val cache: File, val nativeLibs: File) {
         saves.mkdirs()
         mods.mkdirs()
         drivers.mkdirs()
-        vkLayers.mkdirs()
         logs.mkdirs()
         astcCache.mkdirs()
         shaderCache.mkdirs()

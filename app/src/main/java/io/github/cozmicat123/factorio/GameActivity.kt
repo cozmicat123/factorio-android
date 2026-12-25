@@ -90,7 +90,6 @@ class GameActivity : FullScreenActivity(scaled = false) {
         val customDriver = DriverStore.find(paths, settings.customDriverId)
         val plan = BackendPlanner.plan(profile, settings, paths, customDriver)
 
-        BackendPlanner.writeTimelineLayerManifest(paths)
         FactorioConfig.write(
             prefs = Settings.gameStatePrefs(this),
             settings = settings,

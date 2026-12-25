@@ -130,7 +130,6 @@ const char *fa_backend_name(fa_backend_t backend) {
         case FA_BACKEND_ZINK_CUSTOM:    return "Zink (Custom Vulkan Driver)";
         case FA_BACKEND_FREEDRENO_KGSL: return "Freedreno (Direct KGSL)";
         case FA_BACKEND_LTW_NATIVE:     return "LTW (Native OpenGL ES 3)";
-        case FA_BACKEND_LTW_ANGLE:      return "LTW (ANGLE)";
         default:                        return "Unknown";
     }
 }
@@ -143,8 +142,7 @@ static void append_csv(char *buf, size_t cap, size_t *pos, const char *item) {
     *pos = (*pos + adv >= cap) ? (cap - 1) : (*pos + adv);
 }
 
-fa_gate_result_t fa_zink_check_vk_caps(const fa_zink_vk_caps_t *vk,
-                                       bool allow_timeline_layer) {
+fa_gate_result_t fa_zink_check_vk_caps(const fa_zink_vk_caps_t *vk) {
     fa_gate_result_t res;
     set_result(&res, FA_GATE_OK, "");
     if (!vk || !vk->probed) {
@@ -170,9 +168,7 @@ fa_gate_result_t fa_zink_check_vk_caps(const fa_zink_vk_caps_t *vk,
     if (!vk->has_dynamic_rendering) append_csv(missing, sizeof(missing), &mpos, "VK_KHR_dynamic_rendering");
     if (!vk->has_descriptor_template) append_csv(missing, sizeof(missing), &mpos, "VK_KHR_descriptor_update_template");
     if (!vk->has_null_descriptor) append_csv(missing, sizeof(missing), &mpos, "robustness2.nullDescriptor");
-    if (!vk->has_timeline_semaphore && !allow_timeline_layer) {
-        append_csv(missing, sizeof(missing), &mpos, "VK_KHR_timeline_semaphore");
-    }
+    if (!vk->has_timeline_semaphore) append_csv(missing, sizeof(missing), &mpos, "VK_KHR_timeline_semaphore");
 
     if (missing[0] != '\0') {
         if (vk->device_name[0] != '\0') {
@@ -187,13 +183,6 @@ fa_gate_result_t fa_zink_check_vk_caps(const fa_zink_vk_caps_t *vk,
                        major, minor, missing);
         }
         return res;
-    }
-
-    if (!vk->has_timeline_semaphore && allow_timeline_layer) {
-        set_result(&res, FA_GATE_WARN,
-                   "Vulkan %u.%u lacks native timelineSemaphore; "
-                   "VK_LAYER_KHRONOS_timeline_semaphore required",
-                   major, minor);
     }
     return res;
 }
@@ -212,7 +201,7 @@ fa_gate_result_t fa_backend_check(fa_backend_t backend, const fa_device_caps_t *
                 return res;
             }
             if (caps->system_vulkan.probed) {
-                return fa_zink_check_vk_caps(&caps->system_vulkan, true);
+                return fa_zink_check_vk_caps(&caps->system_vulkan);
             }
             return res;
         case FA_BACKEND_ZINK_CUSTOM:
@@ -235,14 +224,6 @@ fa_gate_result_t fa_backend_check(fa_backend_t backend, const fa_device_caps_t *
         case FA_BACKEND_LTW_NATIVE:
             if (!caps->has_gles_30) {
                 set_result(&res, FA_GATE_REJECT, "LTW requires OpenGL ES 3.0 or newer");
-            }
-            return res;
-        case FA_BACKEND_LTW_ANGLE:
-            if (!caps->has_gles_30) {
-                set_result(&res, FA_GATE_REJECT, "LTW requires OpenGL ES 3.0 or newer");
-            } else if (!caps->has_angle) {
-                set_result(&res, FA_GATE_REJECT,
-                           "No system or external ANGLE library found on this device");
             }
             return res;
         default:
@@ -568,11 +549,7 @@ fa_gate_result_t fa_graphics_sanitize_config(fa_graphics_config_t *cfg,
     size_t npos = 0;
     bool warned = false;
 
-    const bool is_zink = (cfg->backend == FA_BACKEND_ZINK_SYSTEM ||
-                          cfg->backend == FA_BACKEND_ZINK_CUSTOM);
     const bool is_kgsl = (cfg->backend == FA_BACKEND_FREEDRENO_KGSL);
-    const bool is_ltw = (cfg->backend == FA_BACKEND_LTW_NATIVE ||
-                         cfg->backend == FA_BACKEND_LTW_ANGLE);
 
     if (cfg->backend == FA_BACKEND_ZINK_CUSTOM) {
         cfg->use_custom_vulkan = true;
@@ -592,35 +569,12 @@ fa_gate_result_t fa_graphics_sanitize_config(fa_graphics_config_t *cfg,
                     "disabled custom Vulkan driver (only for Zink Custom)");
     }
 
-    if (cfg->backend == FA_BACKEND_LTW_ANGLE) {
-        cfg->use_angle = true;
-    } else if (cfg->use_angle && !is_ltw) {
-        cfg->use_angle = false;
-        warned = true;
-        append_note(notes, sizeof(notes), &npos, "disabled ANGLE (only applies to LTW)");
-    }
-
     if (cfg->use_qgl_config &&
         !(cfg->backend == FA_BACKEND_ZINK_CUSTOM && caps->vendor == FA_GPU_ADRENO)) {
         cfg->use_qgl_config = false;
         warned = true;
         append_note(notes, sizeof(notes), &npos,
                     "disabled qgl_config.txt override (Adreno custom Vulkan only)");
-    }
-
-    if (cfg->use_timeline_layer && !is_zink) {
-        cfg->use_timeline_layer = false;
-        warned = true;
-        append_note(notes, sizeof(notes), &npos,
-                    "disabled Vulkan timeline layer (Zink only)");
-    } else if (cfg->backend == FA_BACKEND_ZINK_SYSTEM &&
-               caps->system_vulkan.probed &&
-               !caps->system_vulkan.has_timeline_semaphore &&
-               !cfg->use_timeline_layer) {
-        cfg->use_timeline_layer = true;
-        warned = true;
-        append_note(notes, sizeof(notes), &npos,
-                    "enabled Vulkan timeline layer (required by system Vulkan driver)");
     }
 
     if ((cfg->use_freedreno_sysmem || cfg->use_freedreno_ubwc_fix) && !is_kgsl) {
@@ -666,25 +620,6 @@ bool fa_graphics_needs_gl_layer(const fa_graphics_config_t *cfg) {
     return cfg->use_astc_cache || cfg->use_low_sprites || cfg->clamp_gl_33;
 }
 
-/* Matches PocketFoundry DriverCheck.kt:62-67 cumulative extension-hiding ladder */
-static const char *const k_hide_steps[] = {
-    "",
-    "VK_EXT_extended_dynamic_state3,VK_EXT_color_write_enable,VK_EXT_vertex_input_dynamic_state",
-    "VK_EXT_extended_dynamic_state3,VK_EXT_color_write_enable,VK_EXT_vertex_input_dynamic_state,"
-    "VK_EXT_extended_dynamic_state2",
-    "VK_EXT_extended_dynamic_state3,VK_EXT_color_write_enable,VK_EXT_vertex_input_dynamic_state,"
-    "VK_EXT_extended_dynamic_state2,VK_EXT_extended_dynamic_state",
-};
-
-size_t fa_drivercheck_hide_step_count(void) {
-    return sizeof(k_hide_steps) / sizeof(k_hide_steps[0]);
-}
-
-const char *fa_drivercheck_hide_step(size_t step_index) {
-    if (step_index >= fa_drivercheck_hide_step_count()) return NULL;
-    return k_hide_steps[step_index];
-}
-
 void fa_drivercheck_parse_log(const char *log_text, fa_drivercheck_summary_t *out) {
     if (!out) return;
     memset(out, 0, sizeof(*out));
@@ -707,9 +642,6 @@ void fa_drivercheck_parse_log(const char *log_text, fa_drivercheck_summary_t *ou
              (strstr(buf, "JM atom ") && strstr(buf, " failed")))) {
             out->has_fault = true;
             snprintf(out->fault_line, sizeof(out->fault_line), "%s", buf);
-        }
-        if (strstr(buf, "KHR_timeline_semaphore is required")) {
-            out->needs_timelines = true;
         }
         if (strstr(buf, "drivercheck: no OpenGL 3.3 context")) {
             out->needs_opengl33_override = true;

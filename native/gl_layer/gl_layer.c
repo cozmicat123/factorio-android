@@ -65,10 +65,8 @@ static int codec_of(GLenum format, enum codec* out) {
 
 static void* gl_library;
 static void* egl_library;
-static void* (*real_glXGetProcAddressARB)(const char*);
 static void* (*real_eglGetProcAddress)(const char*);
 static void* (*real_eglCreateContext)(void*, void*, void*, const int*);
-static int through_egl;
 
 #define EGL_FORWARDS(X) X(eglChooseConfig) X(eglCopyBuffers) X(eglCreatePbufferSurface) \
     X(eglCreatePixmapSurface) X(eglCreateWindowSurface) X(eglDestroyContext) X(eglDestroySurface) \
@@ -79,15 +77,6 @@ static int through_egl;
     X(eglReleaseThread) X(eglWaitClient) X(eglGetCurrentContext) X(eglCreateSync) X(eglDestroySync) \
     X(eglClientWaitSync) X(eglGetSyncAttrib) X(eglCreateImage) X(eglDestroyImage) X(eglGetPlatformDisplay) \
     X(eglCreatePlatformWindowSurface) X(eglCreatePlatformPixmapSurface) X(eglWaitSync)
-
-#define GLX_FORWARDS(X) X(glXChooseVisual) X(glXCreateContext) X(glXDestroyContext) X(glXMakeCurrent) \
-    X(glXCopyContext) X(glXSwapBuffers) X(glXCreateGLXPixmap) X(glXDestroyGLXPixmap) X(glXQueryExtension) \
-    X(glXQueryVersion) X(glXIsDirect) X(glXGetConfig) X(glXGetCurrentContext) X(glXGetCurrentDrawable) X(glXWaitGL) \
-    X(glXWaitX) X(glXUseXFont) X(glXQueryExtensionsString) X(glXQueryServerString) X(glXGetClientString) \
-    X(glXGetCurrentDisplay) X(glXChooseFBConfig) X(glXGetFBConfigAttrib) X(glXGetFBConfigs) \
-    X(glXGetVisualFromFBConfig) X(glXCreateWindow) X(glXDestroyWindow) X(glXCreatePixmap) X(glXDestroyPixmap) \
-    X(glXCreatePbuffer) X(glXDestroyPbuffer) X(glXQueryDrawable) X(glXCreateNewContext) X(glXMakeContextCurrent) \
-    X(glXGetCurrentReadDrawable) X(glXQueryContext) X(glXSelectEvent) X(glXGetSelectedEvent)
 
 // SDL loads this layer as its OpenGL and its EGL library and looks their functions up in it. On arm64 a tail jump hands
 // any function its arguments.
@@ -107,19 +96,10 @@ static int through_egl;
 #error "Unsupported architecture for GL/EGL forward trampoline"
 #endif
 EGL_FORWARDS(FORWARD)
-GLX_FORWARDS(FORWARD)
 
-// SDL looks in the OpenGL library first through EGL, and asks glXGetProcAddress first through GLX. MobileGlues' EGL
-// shim gives Android's stubs for some of its names, which do nothing.
 static void* real_gl(const char* name) {
-    void* found = NULL;
-    if (through_egl) {
-        if (gl_library) found = dlsym(gl_library, name);
-        if (!found && real_eglGetProcAddress) found = real_eglGetProcAddress(name);
-    } else {
-        if (real_glXGetProcAddressARB) found = real_glXGetProcAddressARB(name);
-        if (!found && gl_library) found = dlsym(gl_library, name);
-    }
+    void* found = gl_library ? dlsym(gl_library, name) : NULL;
+    if (!found && real_eglGetProcAddress) found = real_eglGetProcAddress(name);
     return found;
 }
 
@@ -131,14 +111,9 @@ static size_t (*driver_texture_bytes)(void);
 static int astc_on;
 static void astc_start(const char* dir);
 
-static const char* env_opt(const char* primary, const char* fallback) {
-    const char* v = getenv(primary);
-    return v && *v ? v : getenv(fallback);
-}
-
 __attribute__((constructor)) static void open_real(void) {
-    const char* egl = env_opt("FA_GL_LAYER_EGL", "POCKETFOUNDRY_LOW_EGL");
-    const char* gl = env_opt("FA_GL_LAYER_GL", "POCKETFOUNDRY_LOW_GL");
+    const char* egl = getenv("FA_GL_LAYER_EGL");
+    const char* gl = getenv("FA_GL_LAYER_GL");
 #ifdef __ANDROID__
     const char* egl_name = egl && *egl ? egl : "libEGL.so";
     const char* gl_name = gl && *gl ? gl : egl_name;
@@ -149,27 +124,22 @@ __attribute__((constructor)) static void open_real(void) {
     egl_library = dlopen(egl_name, RTLD_NOW | RTLD_LOCAL);
     gl_library = !strcmp(gl_name, egl_name) ? egl_library : dlopen(gl_name, RTLD_NOW | RTLD_LOCAL);
     if (!gl_library) say_layer("no OpenGL library (%s): %s", gl_name, dlerror());
-    if (gl_library) real_glXGetProcAddressARB = dlsym(gl_library, "glXGetProcAddressARB");
     if (gl_library) driver_texture_bytes = (__typeof__(driver_texture_bytes))dlsym(gl_library, "mg_texture_bytes");
     if (egl_library) real_eglGetProcAddress = dlsym(egl_library, "eglGetProcAddress");
-    if (!real_glXGetProcAddressARB && real_eglGetProcAddress) through_egl = 1;
 #define RESOLVE_EGL(name) forward_##name = egl_library ? dlsym(egl_library, #name) : NULL; \
     if (!forward_##name && real_eglGetProcAddress) forward_##name = real_eglGetProcAddress(#name);
-#define RESOLVE_GLX(name) forward_##name = gl_library ? dlsym(gl_library, #name) : NULL; \
-    if (!forward_##name && real_glXGetProcAddressARB) forward_##name = real_glXGetProcAddressARB(#name);
     EGL_FORWARDS(RESOLVE_EGL)
     real_eglCreateContext = egl_library ? dlsym(egl_library, "eglCreateContext") : NULL;
     if (!real_eglCreateContext && real_eglGetProcAddress)
         real_eglCreateContext = (__typeof__(real_eglCreateContext))real_eglGetProcAddress("eglCreateContext");
-    GLX_FORWARDS(RESOLVE_GLX)
-    const char* half = env_opt("FA_GL_LAYER_HALF", "POCKETFOUNDRY_LOW_HALF");
+    const char* half = getenv("FA_GL_LAYER_HALF");
     halving = half && !strcmp(half, "1");
-    astc_start(env_opt("FA_GL_LAYER_ASTC", "POCKETFOUNDRY_LOW_ASTC"));
+    astc_start(getenv("FA_GL_LAYER_ASTC"));
     if (astc_on && halving) {
         halving = 0;
         say("off, as the atlases are kept as ASTC");
     }
-    const char* file = env_opt("FA_GL_LAYER_GPU_MEMORY", "POCKETFOUNDRY_GPU_MEMORY");
+    const char* file = getenv("FA_GL_LAYER_GPU_MEMORY");
     memory_file = file && *file ? strdup(file) : NULL;
     say_layer("in front of %s and %s, GPU memory counted%s%s%s", gl_name, egl_name,
               memory_file ? " into " : "", memory_file ? memory_file : "",
@@ -3269,7 +3239,7 @@ static int astc_older(const void* a, const void* b) {
 
 static void* astc_tidy(void* unused) {
     (void)unused;
-    const char* keep = env_opt("FA_GL_LAYER_ASTC_KEEP", "POCKETFOUNDRY_LOW_ASTC_KEEP");
+    const char* keep = getenv("FA_GL_LAYER_ASTC_KEEP");
     const off_t room = (off_t)(keep && atol(keep) > 0 ? atol(keep) : 2048) << 20;
     char* pinned = NULL;
     size_t pinned_size = 0;
@@ -3331,9 +3301,9 @@ static void astc_start(const char* dir) {
         return;
     }
     astc_dir = strdup(dir);
-    const char* pins = env_opt("FA_GL_LAYER_ASTC_PINS", "POCKETFOUNDRY_LOW_ASTC_PINS");
+    const char* pins = getenv("FA_GL_LAYER_ASTC_PINS");
     astc_pins_path = pins && *pins ? strdup(pins) : NULL;
-    const char* effort = env_opt("FA_GL_LAYER_ASTC_EFFORT", "POCKETFOUNDRY_LOW_ASTC_EFFORT");
+    const char* effort = getenv("FA_GL_LAYER_ASTC_EFFORT");
     if (effort && *effort && low_astc_set_effort(effort)) astc_effort = effort;
     else low_astc_set_effort(astc_effort);
     astc_on = 1;
@@ -3430,9 +3400,6 @@ static void* lookup(const char* name) {
 // Factorio's demo asks for OpenGL 4.1 and loads nothing past 3.3. Zink on a phone's Vulkan has 3.3 at most, so Mesa
 // refuses the context (GLXBadFBConfig, #112), and so did MobileGlues at 4.0; asked for 3.3, a driver still gives the
 // newest version it has.
-#define GLX_CONTEXT_MAJOR_VERSION_ARB 0x2091
-#define GLX_CONTEXT_MINOR_VERSION_ARB 0x2092
-#define GLX_NONE 0
 #define EGL_CONTEXT_MAJOR_VERSION 0x3098
 #define EGL_CONTEXT_MINOR_VERSION 0x30FB
 #define EGL_NONE 0x3038
@@ -3457,14 +3424,6 @@ static const int* at_most_33(const int* asked, int major_key, int minor_key, int
     return attributes;
 }
 
-static void* (*real_glXCreateContextAttribsARB)(void*, void*, void*, int, const int*);
-
-static void* hook_glXCreateContextAttribsARB(void* display, void* config, void* share, int direct, const int* asked) {
-    int attributes[MAX_CONTEXT_ATTRIBUTES * 2 + 1];
-    return real_glXCreateContextAttribsARB(display, config, share, direct,
-        at_most_33(asked, GLX_CONTEXT_MAJOR_VERSION_ARB, GLX_CONTEXT_MINOR_VERSION_ARB, GLX_NONE, attributes));
-}
-
 void* eglCreateContext(void* display, void* config, void* share, const int* asked) {
     if (!real_eglCreateContext) return NULL;
     int attributes[MAX_CONTEXT_ATTRIBUTES * 2 + 1];
@@ -3473,7 +3432,6 @@ void* eglCreateContext(void* display, void* config, void* share, const int* aske
 }
 
 void* eglGetProcAddress(const char* name) {
-    through_egl = 1;
     if (name && !strcmp(name, "eglCreateContext")) return real_eglCreateContext ? (void*)eglCreateContext : NULL;
     if (name && !strncmp(name, "egl", 3)) {
         void* fn = real_eglGetProcAddress ? real_eglGetProcAddress(name) : NULL;
@@ -3481,19 +3439,3 @@ void* eglGetProcAddress(const char* name) {
     }
     return lookup(name);
 }
-
-void* glXGetProcAddressARB(const char* name) {
-    if (name && !strcmp(name, "glXCreateContextAttribsARB")) {
-        if (!real_glXCreateContextAttribsARB && real_glXGetProcAddressARB)
-            real_glXCreateContextAttribsARB =
-                (__typeof__(real_glXCreateContextAttribsARB))real_glXGetProcAddressARB(name);
-        return real_glXCreateContextAttribsARB ? (void*)hook_glXCreateContextAttribsARB : NULL;
-    }
-    if (name && !strncmp(name, "glX", 3)) {
-        if (real_glXGetProcAddressARB) return real_glXGetProcAddressARB(name);
-        return gl_library ? dlsym(gl_library, name) : NULL;
-    }
-    return lookup(name);
-}
-
-void* glXGetProcAddress(const char* name) { return glXGetProcAddressARB(name); }

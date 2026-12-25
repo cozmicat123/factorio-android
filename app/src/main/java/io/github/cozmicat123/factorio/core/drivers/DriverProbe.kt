@@ -47,8 +47,6 @@ object DriverProbe {
         val gated: Boolean = false,
         val gatedReason: String = "",
         val renderer: String = "",
-        val hiddenExtensions: List<String> = emptyList(),
-        val needsTimelines: Boolean = false,
         val memoryTotalMb: Int = 0,
         val memoryAvailMb: Int = 0,
         val vulkanFormats: String = "",
@@ -63,8 +61,6 @@ object DriverProbe {
             gated -> "Gated"
             fault.isNotEmpty() -> "GPU fault"
             !passed -> error.ifBlank { "Failed" }
-            hiddenExtensions.isNotEmpty() -> "Passed · ${hiddenExtensions.size} ext off"
-            needsTimelines -> "Passed · timeline layer"
             else -> "Passed"
         }
 
@@ -77,8 +73,6 @@ object DriverProbe {
             put("gated", gated)
             put("gatedReason", gatedReason)
             put("renderer", renderer)
-            put("hiddenExtensions", hiddenExtensions.joinToString(","))
-            put("needsTimelines", needsTimelines)
             put("memoryTotalMb", memoryTotalMb)
             put("memoryAvailMb", memoryAvailMb)
             put("vulkanFormats", vulkanFormats)
@@ -96,8 +90,6 @@ object DriverProbe {
                 gated = o.optBoolean("gated", false),
                 gatedReason = o.optString("gatedReason", ""),
                 renderer = o.optString("renderer", ""),
-                hiddenExtensions = o.optString("hiddenExtensions", "").split(',').filter { it.isNotBlank() },
-                needsTimelines = o.optBoolean("needsTimelines", false),
                 memoryTotalMb = o.optInt("memoryTotalMb", 0),
                 memoryAvailMb = o.optInt("memoryAvailMb", 0),
                 vulkanFormats = o.optString("vulkanFormats", ""),
@@ -112,13 +104,6 @@ object DriverProbe {
     }
 
     private data class ExecResult(val exitCode: Int, val timedOut: Boolean, val output: String)
-
-    private val HIDE_STEPS = listOf(
-        emptyList(),
-        listOf("VK_EXT_extended_dynamic_state3", "VK_EXT_color_write_enable", "VK_EXT_vertex_input_dynamic_state"),
-        listOf("VK_EXT_extended_dynamic_state3", "VK_EXT_color_write_enable", "VK_EXT_vertex_input_dynamic_state", "VK_EXT_extended_dynamic_state2"),
-        listOf("VK_EXT_extended_dynamic_state3", "VK_EXT_color_write_enable", "VK_EXT_vertex_input_dynamic_state", "VK_EXT_extended_dynamic_state2", "VK_EXT_extended_dynamic_state"),
-    )
 
     private val RE_GATED = Regex("""drivercheck: zink gated off: ([^\n]+)""")
     private val RE_PROBE_OK = Regex("""drivercheck: zink probe ok: ([^\n]+)""")
@@ -276,9 +261,7 @@ object DriverProbe {
             return false
         }
         paths.ensureRuntimeDirs()
-        BackendPlanner.writeTimelineLayerManifest(paths)
         val env = baseProbeEnv(paths)
-        env["VK_LAYER_PATH"] = paths.vkLayers.absolutePath
         val res = runTool(paths.binDriverCheck, listOf("zink-probe"), env, timeoutSec = 10)
         val ok = !res.timedOut && res.exitCode == 0
         val reason = RE_GATED.find(res.output)?.groupValues?.get(1)?.trim()
@@ -301,7 +284,6 @@ object DriverProbe {
         val paths = Paths(context)
         val settings = Settings(context)
         paths.ensureRuntimeDirs()
-        BackendPlanner.writeTimelineLayerManifest(paths)
 
         val key = driverKey(choice, customDriver?.id)
         val rendererStr = Gpu.renderer.orEmpty()
@@ -335,7 +317,6 @@ object DriverProbe {
             env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
             env["MESA_GL_VERSION_OVERRIDE"] = "4.6"
             env["MESA_GLSL_VERSION_OVERRIDE"] = "460"
-            if (paths.libTimelineLayer.isFile) env["VK_LAYER_PATH"] = paths.vkLayers.absolutePath
             if (choice == BackendChoice.ZINK_CUSTOM && customDriver != null) {
                 env["FA_VULKAN_DRIVER_LIB"] = customDriver.libraryName
                 env["FA_VULKAN_DRIVER_DIR"] = customDriver.dir.absolutePath
@@ -362,7 +343,6 @@ object DriverProbe {
         }
 
         // 1. Zink Vulkan capability pre-flight
-        var needsTimelines = false
         if (isZink) {
             onStep("Checking Vulkan capabilities", 0.1f)
             val probe = runTool(paths.binDriverCheck, listOf("zink-probe"), env, timeoutSec = 15)
@@ -379,10 +359,6 @@ object DriverProbe {
                 saveResult(paths, settings, key, rec, fullLog.toString())
                 return rec
             }
-            if ("VK_LAYER_KHRONOS_timeline_semaphore required" in probe.output) {
-                needsTimelines = true
-                env["VK_INSTANCE_LAYERS"] = "VK_LAYER_KHRONOS_timeline_semaphore"
-            }
             if (choice == BackendChoice.ZINK_SYSTEM) {
                 settings.systemZinkProbed = true
                 settings.systemZinkCapOk = true
@@ -391,37 +367,12 @@ object DriverProbe {
             }
         }
 
-        // 2. OpenGL draw check (with Zink extension-hiding ladder)
-        val steps = if (isZink) HIDE_STEPS else listOf(emptyList())
-        var drawPassed = false
-        var chosenHidden = emptyList<String>()
-        var drawOutput = ""
-        for ((idx, hide) in steps.withIndex()) {
-            onStep("Drawing test picture", 0.25f + idx * 0.05f)
-            val stepEnv = HashMap(env)
-            if (hide.isNotEmpty()) stepEnv["ZINK_HIDE_EXTENSIONS"] = hide.joinToString(",")
-            val res = runTool(paths.binDriverCheck, emptyList(), stepEnv, timeoutSec = 25)
-            logSection("drivercheck (step $idx)", res.output)
-            drawOutput = res.output
-            if ("KHR_timeline_semaphore is required" in res.output && !needsTimelines) {
-                needsTimelines = true
-                env["VK_INSTANCE_LAYERS"] = "VK_LAYER_KHRONOS_timeline_semaphore"
-                stepEnv["VK_INSTANCE_LAYERS"] = "VK_LAYER_KHRONOS_timeline_semaphore"
-                val retry = runTool(paths.binDriverCheck, emptyList(), stepEnv, timeoutSec = 25)
-                logSection("drivercheck (timeline layer retry)", retry.output)
-                drawOutput = retry.output
-                if (!retry.timedOut && retry.exitCode == 0) {
-                    drawPassed = true
-                    chosenHidden = hide
-                    break
-                }
-            }
-            if (!res.timedOut && res.exitCode == 0) {
-                drawPassed = true
-                chosenHidden = hide
-                break
-            }
-        }
+        // 2. OpenGL draw check
+        onStep("Drawing test picture", 0.25f)
+        val drawRes = runTool(paths.binDriverCheck, emptyList(), env, timeoutSec = 25)
+        logSection("drivercheck", drawRes.output)
+        val drawOutput = drawRes.output
+        val drawPassed = !drawRes.timedOut && drawRes.exitCode == 0
 
         val fault = RE_FAULT.find(fullLog)?.value?.trim().orEmpty()
         val memMatch = RE_MEMORY.find(drawOutput)
@@ -449,8 +400,6 @@ object DriverProbe {
             saveResult(paths, settings, key, rec, fullLog.toString())
             return rec
         }
-
-        if (chosenHidden.isNotEmpty()) env["ZINK_HIDE_EXTENSIONS"] = chosenHidden.joinToString(",")
 
         // 3. Atlas / BCn texture check (skip on LTW without native BC where S3TC isn't present)
         var formats = ""
@@ -496,8 +445,6 @@ object DriverProbe {
         val rec = Record(
             passed = finalFault.isEmpty(),
             renderer = rendererLine,
-            hiddenExtensions = chosenHidden,
-            needsTimelines = needsTimelines,
             memoryTotalMb = memTotal,
             memoryAvailMb = memAvail,
             vulkanFormats = formats,

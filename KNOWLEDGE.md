@@ -41,8 +41,8 @@ Last Updated: 2026-12-23 (Kit Audit & Supersession Cleanup — synced through co
   - **Samsung Exynos RADV (`JimVulkan/radv-xclipse v1.9.5`):** AdrenoTools `.zip` (`vulkan.radeon.so`) with native BC textures.
 - **Khronos Timeline Semaphore Layer & No Legacy Zink:** Ship `libVkLayer_khronos_timeline_semaphore.so` so Vulkan 1.1 drivers gain `VK_KHR_timeline_semaphore`; do not maintain a frozen Mesa 23.0.4 (`Legacy Zink`) fork.
 - **`MojoLauncher/MojoSDL` (`b997051f`, SDL `3.5.0`):** Integrates `mojoexec`, desktop cursor warp, offscreen multi-windowing, built-in `AAudio` + `OpenSL ES`. Android builds disable `SDL_DYNAMIC_API` -> `libSDL3_bridge.so` provides `SDL_DYNAPI_entry` (`1315` slots). Use `SDL_ANDROID_LOW_LATENCY_AUDIO=0` (normal mode: 29 ms/s vs 119 ms/s CPU) + `SDL_AUDIO_DEVICE_SAMPLE_FRAMES=2048`.
-- **Mesa `26.3.2` CI build (`zink,freedreno` KGSL, static `libdrm`, no `llvmpipe`):** Built from official Mesa `26.3.2` (`a517285df2`) with rebased `whitebelyash/mesa-unified` Android ANW/Kopper/`mojoexec`/KGSL patches + 5 Factorio Zink fixes from `pocket-foundry`. Do NOT ship Mojo `justicia-h2`'s `libEGL_mesa.so` (contains anti-reuse frame throttling / surface corruption).
-- **`MojoLauncher/LTW` (`0d2adfb90f`, LGPL-3.0, 1.6 MB `.so`):** Native GLES only (`LTW · ANGLE` dropped in `0079cd8`). Carries 7 Factorio patches verbatim from `JulioFerrero/pocket-foundry-drivers`:
+- **Mesa `26.3.2` CI build (`zink,freedreno` KGSL, static `libdrm`, no `llvmpipe`):** Built from official Mesa `26.3.2` (`a517285df2`) with rebased `whitebelyash/mesa-unified` Android ANW/Kopper/`mojoexec`/KGSL patches (`01`–`04`), our KGSL `kgsl_pipe_wait` ms-timeout fix (`05`), and the 6-line FIFO present-mode fallback (`10-0002`). Khronos timeline layer and PocketFoundry `10-0003`..`10-0006` patches removed (redundant behind `VK_KHR_maintenance5` gate). Do NOT ship Mojo `justicia-h2`'s `libEGL_mesa.so` (contains anti-reuse frame throttling / surface corruption).
+- **`MojoLauncher/LTW` (`ec0e899247`, LGPL-3.0, 1.6 MB `.so`):** Native GLES only (`LTW · ANGLE` dropped in `0079cd8`). Carries 7 Factorio patches from `JulioFerrero/pocket-foundry-drivers` + 1 Mali DDK fix:
   1. `ltw-shader-source-pieces.patch` (advance `offset` in multi-string `glShaderSource`).
   2. `ltw-bool-vector-from-one-bool.patch` (fix `bvec4(b)` printing in `sprite_light.frag`).
   3. `ltw-index-trees-only-for-outputs.patch` (avoid lowering uniform array indexing to if-trees; cuts `turret-ranges.frag` 418 KB -> 1 KB).
@@ -50,6 +50,7 @@ Last Updated: 2026-12-23 (Kit Audit & Supersession Cleanup — synced through co
   5. `ltw-vector-comparisons.patch` (fix `operator_vec_glsl_strs` indexing so `equal()` does not print `lessThanEqual()`).
   6. `ltw-sampler-lod-bias.patch` (route `GL_TEXTURE_LOD_BIAS` to `GL_QCOM_texture_lod_bias` on Adreno, drop silently elsewhere).
   7. `ltw-bc-read-back.patch` (shadow BC uploads in unlinked file for `glGetCompressedTexImage`/`glGetTexImage` self-test + rewrite empty `glTexImage2D(BC)` to `glCompressedTexImage2D`).
+  8. `ltw-mali-no-timer-query.patch` (disable `GL_EXT_disjoint_timer_query` on proprietary ARM Mali DDK where `glQueryCounterEXT` leaks Pool 2 transfer slots on untouched/surfaceless FBOs and deadlocks `eglDestroyContext`; drop if upstream `MojoLauncher/LTW` disables or gates Mali timer queries).
 - **`MobileGlues` policy (Updated 2026-12-23):** Excluded from core APK to avoid `glslang`+`SPIRV-Cross` binary bloat and a 14-patch maintenance surface (`pocket-foundry-drivers` uses MobileGlues + `bc4-bc5-as-eac` on Mali and restricts `LTW` to `*Adreno*`). Phase 2B decides whether Mali LTW is cleanly fixable or whether to offer a Bionic MobileGlues `.zip` as an optional external download/import.
 
 ## 5. Critical Engine, GPU, Memory, Input & Storage Pitfalls (Audited from PocketFoundry + FNative; Updated 2026-12-23)
@@ -77,8 +78,8 @@ Last Updated: 2026-12-23 (Kit Audit & Supersession Cleanup — synced through co
 - **Rejected BCn/wrapper alternatives:** `leegao/bcn_layer` (Vulkan-only, no cross-launch disk cache, doesn't fix stock Mali Zink gaps) and `Pipetto-crypto` wrapper (container/X11 quirks, redundant with PanVK + `gl_layer`).
 - **Active CI Workflows (`.github/workflows/`):**
   - `native-ci.yml`: `bash -n`, `shellcheck -S error`, YAML check, secret/binary guard, host ASan+UBSan (`-fno-sanitize-recover=all`) for `test_sdl3_bridge`, `test_gl_layer`, and `test_gpu_gating`, NDK 27 `-Werror` + `clang-tidy`, strict `DT_NEEDED`/16 KB/NX/TLS ELF audits.
-  - `graphics-backends.yml`: `ccache` + SHA-keyed `actions/cache@v5` builds for Mesa `26.3.2`, patched `LTW`, and Khronos timeline layer with ELF/symbol audits.
-  - `android-apk-ci.yml`: Gradle cache, JUnit tests (`BackendPlannerTest`, `StorageAndSentinelTest`), `:app:lintDebug`, Debug & R8 Release APKs, `zipalign -c -P 16 -v 4`, and `aapt2` no-`isGame` check.
+  - `graphics-backends.yml`: `ccache` + SHA-keyed `actions/cache@v5` builds for Mesa `26.3.2` and patched `LTW` with ELF/symbol audits.
+  - `android-apk-ci.yml`: Gradle cache, JUnit tests (`BackendPlannerTest`, `StorageAndSentinelTest`), `:app:lintDebug`, Debug & R8 Release APKs, and `zipalign -c -P 16 -v 4`.
 
 ## 7. Phase 2 Steps 2A–2B Ground Truth (Verified 2026-12-18 to 2026-12-19)
 - **Step 2A (`c2e7619`, Native CI `50344116545`):** `MI_OPT_ARCH=OFF` in `CMakeLists.txt` (baseline `arm64-v8a` + NDK `-moutline-atomics`); `abi_overrides.c` API-29 fallbacks (`pthread_cond_clockwait`, `posix_spawn_file_actions_addchdir_np`) and 11 offline Steamworks stubs.
@@ -110,6 +111,12 @@ Last Updated: 2026-12-23 (Kit Audit & Supersession Cleanup — synced through co
   - **Lava Blaze 2 5G (`LXX507`, Dimensity 6020, Mali-G57 MC2 `Valhall JM v9`, Android 14 / SDK 34):** Stock Vulkan 1.1 gated (`maint5`, `dynamic_rendering`, `nullDescriptor`, `BC no`). `LTW Native GLES 3.2` PASS `1080p 2557f/5786ms`, `720p 4894f/3987ms` + ASTC 4x4 `uploads` PASS (`4096 pieces read right`). `Zink + PanVK v1.7.0 r11` (`4254 MB`, `BC yes`) PASS `720p 148f/1689ms`.
   - **POCO X6 Pro (`2311DRK48G`, Dimensity 8300-Ultra, Mali-G615 MC6 `Valhall CSF v10`, Android 16 / SDK 36):** Stock Vulkan 1.3 gated (`maint5`, `nullDescriptor`, `BC no`). `LTW Native GLES 3.2` PASS `1080p 3907f/2155ms`, `720p 5834f/3019ms` + ASTC 4x4 PASS. `Zink + PanVK v1.7.0 r11` (`8492 MB`, `BC yes`) PASS `720p 737f/2463ms`.
   - **Samsung Galaxy S22 Ultra (`SM-S908B`, Exynos 2200, Xclipse 920, Android 16 / SDK 36):** Stock Vulkan 1.3 gated (`maint5`, `BC some`). `LTW` (stock GLES is already ANGLE) PASS `1080p 6735f/6149ms`, `720p 6488f/7016ms` + ASTC 4x4 PASS. `Zink + RADV Xclipse v1.9.5` (`8256 MB`, `BC yes`) PASS `1080p 1182f/1556ms`, `720p 2591f/1529ms`.
+### Proprietary Driver Debugging Playbook (Mali / Adreno / Xclipse)
+1. **Trap, don't guess:** On hangs/leaks in closed vendor blobs (`libGLES_mali.so`, `vulkan.adreno.so`), attach a minimal ARM64 `ptrace` breakpoint watcher (`BRK` + single-step) on the stalled allocator/semaphore to capture the exact offending GL/GLES/Vulkan entry point and caller stack.
+2. **Disassemble the failing guard:** Pull the vendor `.so` once into `.cache/` and inspect the trapped PC with `llvm-objdump` to isolate the exact driver state condition (e.g., `[draw_fbo + 0x1c] != 0` skipping transfer-slot flush).
+3. **Build a 1-second standalone repro first:** Compile a raw GLES/Vulkan C binary with Termux `clang`, push to `/data/local/tmp/`, and confirm deterministic fail-to-pass behavior before touching repo code.
+4. **Patch the narrowest layer & record a drop condition:** Prefer gating broken vendor extensions where the translation layer already has a fallback (e.g., `LTW` `egl.c` -> `query.c`) and document the exact upstream condition for deleting the patch later.
+
 ## 11. Phase 3A: Android App Shell, Storage, Audio & Native JNI Bridge (Verified 2026-12-23, head 0079cd8)
 - **Shipped commits (`906212a..0079cd8`):**
   - `1c9a276`: Preserve `q8..q15` upper 64 bits in `fa_tls_slow` per AAPCS64.

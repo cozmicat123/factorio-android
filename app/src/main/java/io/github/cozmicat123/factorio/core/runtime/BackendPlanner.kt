@@ -7,7 +7,6 @@ import io.github.cozmicat123.factorio.core.system.Paths
 import io.github.cozmicat123.factorio.core.system.Settings
 import io.github.cozmicat123.factorio.core.system.Settings.BackendChoice
 import io.github.cozmicat123.factorio.core.system.Settings.SpriteQuality
-import java.io.File
 
 /**
  * Pure, testable backend selection & environment planner for Option A runtime.
@@ -178,7 +177,8 @@ object BackendPlanner {
         env["LIBGL_DRIVERS_PATH"] = paths.nativeLibs.absolutePath
         if (settings.detailedLogs) {
             env["FACTORIO_LOADER_LOG"] = "1"
-            env["POCKETFOUNDRY_DETAILED_LOGS"] = "1"
+            env["MESA_DEBUG"] = "1"
+            env["EGL_LOG_LEVEL"] = "debug"
         } else {
             env["FACTORIO_LOADER_LOG"] = "0"
         }
@@ -192,15 +192,6 @@ object BackendPlanner {
             env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
             env["MESA_GL_VERSION_OVERRIDE"] = "4.6"
             env["MESA_GLSL_VERSION_OVERRIDE"] = "460"
-            if (paths.libTimelineLayer.isFile) {
-                env["VK_LAYER_PATH"] = paths.vkLayers.absolutePath
-                if (probeRecord?.needsTimelines == true) {
-                    env["VK_INSTANCE_LAYERS"] = "VK_LAYER_KHRONOS_timeline_semaphore"
-                }
-            }
-            if (probeRecord != null && probeRecord.hiddenExtensions.isNotEmpty()) {
-                env["ZINK_HIDE_EXTENSIONS"] = probeRecord.hiddenExtensions.joinToString(",")
-            }
         } else {
             val glesProvider = GLESProvider.nativeProvider()
             glesProvider.setEnvironment(env)
@@ -267,36 +258,4 @@ object BackendPlanner {
         probeRecord?.passed == true &&
         probeRecord.atlasesOk == true &&
         probeRecord.atlasesCopies == true
-
-    fun writeTimelineLayerManifest(paths: Paths) {
-        if (!paths.libTimelineLayer.isFile) return
-        paths.vkLayers.mkdirs()
-        val manifest = File(paths.vkLayers, "VkLayer_khronos_timeline_semaphore.json")
-        manifest.writeText(
-            """
-            {
-              "file_format_version": "1.1.2",
-              "layer": {
-                "name": "VK_LAYER_KHRONOS_timeline_semaphore",
-                "type": "GLOBAL",
-                "library_path": "${paths.libTimelineLayer.absolutePath}",
-                "api_version": "1.2.131",
-                "implementation_version": "1",
-                "description": "Khronos timeline semaphore emulation layer",
-                "device_extensions": [
-                  {
-                    "name": "VK_KHR_timeline_semaphore",
-                    "spec_version": "2",
-                    "entrypoints": [
-                      "vkGetSemaphoreCounterValueKHR",
-                      "vkWaitSemaphoresKHR",
-                      "vkSignalSemaphoreKHR"
-                    ]
-                  }
-                ]
-              }
-            }
-            """.trimIndent() + "\n",
-        )
-    }
 }

@@ -121,19 +121,18 @@ static void test_backend_and_driver_gating(void) {
     fa_device_caps_t adreno = {
         .vendor = FA_GPU_ADRENO, .sdk_int = 37,
         .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = true, .has_angle = true,
+        .has_kgsl_node = true,
     };
     fa_device_caps_t mali = {
         .vendor = FA_GPU_MALI, .sdk_int = 35,
         .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = false, .has_angle = true,
+        .has_kgsl_node = false,
     };
 
-    /* Mali must NOT be blocked from Zink or ANGLE; ONLY Freedreno KGSL is Adreno-only */
+    /* Mali must NOT be blocked from Zink or LTW; ONLY Freedreno KGSL is Adreno-only */
     assert(fa_backend_check(FA_BACKEND_ZINK_SYSTEM, &mali).status == FA_GATE_OK);
     assert(fa_backend_check(FA_BACKEND_ZINK_CUSTOM, &mali).status == FA_GATE_OK);
     assert(fa_backend_check(FA_BACKEND_LTW_NATIVE, &mali).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_LTW_ANGLE, &mali).status == FA_GATE_OK);
     assert(fa_backend_check(FA_BACKEND_FREEDRENO_KGSL, &mali).status == FA_GATE_REJECT);
     assert(fa_backend_check(FA_BACKEND_FREEDRENO_KGSL, &adreno).status == FA_GATE_OK);
 
@@ -152,7 +151,7 @@ static void test_backend_and_driver_gating(void) {
     fa_device_caps_t xclipse = {
         .vendor = FA_GPU_XCLIPSE, .sdk_int = 36,
         .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = false, .has_angle = true,
+        .has_kgsl_node = false,
     };
     fa_driver_meta_t qcom886 = {
         .name = "886.6", .library_name = "vulkan.adr886.so",
@@ -193,16 +192,14 @@ static void test_toggle_matrix(void) {
     fa_device_caps_t adreno = {
         .vendor = FA_GPU_ADRENO, .sdk_int = 37,
         .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = true, .has_angle = true,
+        .has_kgsl_node = true,
     };
 
     /* ASTC + Low sprites conflict -> keeps ASTC, disables Low sprites; strips non-applicable backend flags */
     fa_graphics_config_t cfg = {
         .backend = FA_BACKEND_ZINK_SYSTEM,
         .use_custom_vulkan = true,
-        .use_angle = true,
         .use_qgl_config = true,
-        .use_timeline_layer = true,
         .use_astc_cache = true,
         .use_low_sprites = true,
         .use_gpu_compression = true,
@@ -213,32 +210,24 @@ static void test_toggle_matrix(void) {
     fa_gate_result_t r = fa_graphics_sanitize_config(&cfg, &adreno);
     assert(r.status == FA_GATE_WARN);
     assert(!cfg.use_custom_vulkan);
-    assert(!cfg.use_angle);
     assert(!cfg.use_qgl_config);
     assert(!cfg.use_freedreno_sysmem);
     assert(!cfg.use_panvk_tiler_ir);
-    assert(cfg.use_timeline_layer);
     assert(cfg.use_astc_cache && !cfg.use_low_sprites);
     assert(fa_graphics_needs_gl_layer(&cfg));
 
     /* Low sprites + GPU compression conflict -> disables GPU compression */
     memset(&cfg, 0, sizeof(cfg));
-    cfg.backend = FA_BACKEND_LTW_ANGLE;
+    cfg.backend = FA_BACKEND_LTW_NATIVE;
     cfg.use_low_sprites = true;
     cfg.use_gpu_compression = true;
     r = fa_graphics_sanitize_config(&cfg, &adreno);
     assert(r.status == FA_GATE_WARN);
-    assert(cfg.use_angle);
     assert(cfg.use_low_sprites && !cfg.use_gpu_compression);
     printf("PASS: test_toggle_matrix\n");
 }
 
 static void test_drivercheck_parser(void) {
-    assert(fa_drivercheck_hide_step_count() == 4);
-    assert(strcmp(fa_drivercheck_hide_step(0), "") == 0);
-    assert(strstr(fa_drivercheck_hide_step(1), "VK_EXT_extended_dynamic_state3") != NULL);
-    assert(strstr(fa_drivercheck_hide_step(3), "VK_EXT_extended_dynamic_state") != NULL);
-
     const char *sample_log =
         "drivercheck: zink Vulkan 1.3(Turnip Adreno (TM) 750)\n"
         "drivercheck: memory 12288 MB, 9400 MB available\n"
@@ -259,11 +248,10 @@ static void test_drivercheck_parser(void) {
     assert(fabs(s.speed[0].ms_per_frame - 6.3) < 0.05);
 
     const char *fault_log =
-        "zink: KHR_timeline_semaphore is required\n"
         "drivercheck: no OpenGL 3.3 context\n"
         "panvk: JM atom 27 failed: event=0x58\n";
     fa_drivercheck_parse_log(fault_log, &s);
-    assert(s.needs_timelines && s.needs_opengl33_override && s.has_fault);
+    assert(s.needs_opengl33_override && s.has_fault);
     assert(strstr(s.fault_line, "JM atom 27 failed") != NULL);
     printf("PASS: test_drivercheck_parser\n");
 }
@@ -279,7 +267,6 @@ static void test_zink_vulkan_baseline_gating(void) {
         .has_vulkan_11 = true,
         .has_gles_30 = true,
         .has_kgsl_node = true,
-        .has_angle = true,
         .system_vulkan = {
             .probed = true,
             .api_version = vk13,
@@ -314,27 +301,23 @@ static void test_zink_vulkan_baseline_gating(void) {
         .has_null_descriptor = true,
         .device_name = "Turnip Adreno (TM) 750",
     };
-    assert(fa_zink_check_vk_caps(&vk14_ok, false).status == FA_GATE_OK);
+    assert(fa_zink_check_vk_caps(&vk14_ok).status == FA_GATE_OK);
     stock_a750.system_vulkan = vk14_ok;
     assert(fa_backend_check(FA_BACKEND_ZINK_SYSTEM, &stock_a750).status == FA_GATE_OK);
 
     /* Missing robustness2.nullDescriptor -> rejected */
     fa_zink_vk_caps_t no_null = vk14_ok;
     no_null.has_null_descriptor = false;
-    r = fa_zink_check_vk_caps(&no_null, true);
+    r = fa_zink_check_vk_caps(&no_null);
     assert(r.status == FA_GATE_REJECT);
     assert(strstr(r.reason, "robustness2.nullDescriptor") != NULL);
 
-    /* Missing ONLY timelineSemaphore -> rejected without layer, warned & auto-enabled with layer */
+    /* Missing native timelineSemaphore -> rejected */
     fa_zink_vk_caps_t no_tl = vk14_ok;
     no_tl.has_timeline_semaphore = false;
-    assert(fa_zink_check_vk_caps(&no_tl, false).status == FA_GATE_REJECT);
-    assert(fa_zink_check_vk_caps(&no_tl, true).status == FA_GATE_WARN);
-    stock_a750.system_vulkan = no_tl;
-    fa_graphics_config_t cfg = { .backend = FA_BACKEND_ZINK_SYSTEM, .use_timeline_layer = false };
-    r = fa_graphics_sanitize_config(&cfg, &stock_a750);
-    assert(r.status == FA_GATE_WARN);
-    assert(cfg.use_timeline_layer);
+    r = fa_zink_check_vk_caps(&no_tl);
+    assert(r.status == FA_GATE_REJECT);
+    assert(strstr(r.reason, "VK_KHR_timeline_semaphore") != NULL);
 
     /* Parser handles zink gated off diagnostic */
     fa_drivercheck_summary_t s;

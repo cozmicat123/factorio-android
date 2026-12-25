@@ -257,8 +257,6 @@ jobs:
           gl_syms=$("${NM}" -D --defined-only "${BIN_DIR}/libfactorio_gl_layer.so")
           grep -q ' T eglCreateContext$' <<< "${gl_syms}"
           grep -q ' T eglGetProcAddress$' <<< "${gl_syms}"
-          grep -q ' T glXGetProcAddress$' <<< "${gl_syms}"
-          grep -q ' T glXGetProcAddressARB$' <<< "${gl_syms}"
           if grep -Eq '_Z|astcenc|low_astc' <<< "${gl_syms}"; then
             echo "ERROR: libfactorio_gl_layer.so leaked internal C++/astcenc symbols"
             exit 1
