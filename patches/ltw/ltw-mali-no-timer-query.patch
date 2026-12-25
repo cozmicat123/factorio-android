@@ -1,0 +1,37 @@
+LTW: disable GL_EXT_disjoint_timer_query on proprietary ARM Mali DDK.
+
+Arm's proprietary Mali Valhall GLES driver (verified on r32p1-00bet0, Mali-G57 MC2) leaks a
+Pool 2 transfer submission slot in gles2_query_query_counter -> gles_fb_prepare_transfer_nx
+whenever glQueryCounterEXT(GL_TIMESTAMP_EXT) is called while the bound draw FBO has not yet
+started a render pass (or on a surfaceless context). End-query returns early on [draw_fbo+0x1c]
+without flushing the transfer slot, stranding it permanently and deadlocking eglDestroyContext
+in sem_wait.
+
+LTW's query.c already implements a safe no-op/stub fallback when context->timer_query is false.
+Gate timer_query off when GL_VENDOR is ARM/Arm and GL_RENDERER contains Mali (leaving Mesa
+Panfrost/PanVK and non-Mali GPUs untouched, with LTW_ENABLE_TIMER_QUERY=1 as manual override).
+
+diff --git a/ltw/src/main/tinywrapper/egl.c b/ltw/src/main/tinywrapper/egl.c
+index a03d0c5..fcc0ec4 100644
+--- a/ltw/src/main/tinywrapper/egl.c
++++ b/ltw/src/main/tinywrapper/egl.c
+@@ -188,7 +188,18 @@ static void find_esversion(context_t* context) {
+     // EXT_disjoint_timer_query provides accurate int64 timer queries
+     // on Core Profile it's ARB_timer_query instead
+     // This enables real time queries via mentioned extension, otherwise faked ones are used (see query.c)
+-    if(strstr(extensions, "GL_EXT_disjoint_timer_query") || env_istrue_d("LTW_ENABLE_TIMER_QUERY", false)) context->timer_query = true;
++    // Proprietary ARM Mali DDK (verified on Valhall r32p1) leaks a Pool 2 transfer slot on
++    // glQueryCounterEXT(GL_TIMESTAMP_EXT) whenever the bound FBO has not started a render pass
++    // (or on surfaceless contexts), deadlocking eglDestroyContext in sem_wait.
++    const char* vendor = (const char*) es3_functions.glGetString(GL_VENDOR);
++    const char* renderer = (const char*) es3_functions.glGetString(GL_RENDERER);
++    bool mali_ddk = vendor && (!strcmp(vendor, "ARM") || !strcmp(vendor, "Arm")) && renderer && strstr(renderer, "Mali");
++    bool has_timer_query = strstr(extensions, "GL_EXT_disjoint_timer_query") != NULL;
++    if((has_timer_query && !mali_ddk) || env_istrue_d("LTW_ENABLE_TIMER_QUERY", false)) {
++        context->timer_query = true;
++    } else if(has_timer_query && mali_ddk) {
++        printf("LTW: Disabling GL_EXT_disjoint_timer_query on proprietary ARM Mali DDK (set LTW_ENABLE_TIMER_QUERY=1 to override)\n");
++    }
+ 
+     bool basevertex_oes = strstr(extensions, "GL_OES_draw_elements_base_vertex");
+     bool basevertex_ext = strstr(extensions, "GL_EXT_draw_elements_base_vertex");

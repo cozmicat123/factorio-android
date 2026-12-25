@@ -12,7 +12,7 @@ PATCH_DIR="$REPO_ROOT/patches/ltw"
 : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME must be set}"
 STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 
-patches="shader-source-pieces bool-vector-from-one-bool bc-read-back index-trees-only-for-outputs discard-new-storage vector-comparisons sampler-lod-bias"
+patches="shader-source-pieces bool-vector-from-one-bool bc-read-back index-trees-only-for-outputs discard-new-storage vector-comparisons sampler-lod-bias mali-no-timer-query"
 cd "$LTW_SRC"
 if [ ! -f .fa_patches_applied ]; then
     for p in $patches; do
