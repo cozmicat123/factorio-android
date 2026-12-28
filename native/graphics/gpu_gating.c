@@ -130,6 +130,7 @@ const char *fa_backend_name(fa_backend_t backend) {
         case FA_BACKEND_ZINK_CUSTOM:    return "Zink (Custom Vulkan Driver)";
         case FA_BACKEND_FREEDRENO_KGSL: return "Freedreno (Direct KGSL)";
         case FA_BACKEND_LTW_NATIVE:     return "LTW (Native OpenGL ES 3)";
+        case FA_BACKEND_GL_CUSTOM:      return "Custom OpenGL / EGL";
         default:                        return "Unknown";
     }
 }
@@ -224,6 +225,11 @@ fa_gate_result_t fa_backend_check(fa_backend_t backend, const fa_device_caps_t *
         case FA_BACKEND_LTW_NATIVE:
             if (!caps->has_gles_30) {
                 set_result(&res, FA_GATE_REJECT, "LTW requires OpenGL ES 3.0 or newer");
+            }
+            return res;
+        case FA_BACKEND_GL_CUSTOM:
+            if (caps->sdk_int < 28) {
+                set_result(&res, FA_GATE_REJECT, "External OpenGL/EGL drivers require Android 9 (API 28) or newer");
             }
             return res;
         default:

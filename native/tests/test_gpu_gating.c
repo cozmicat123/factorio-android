@@ -133,6 +133,8 @@ static void test_backend_and_driver_gating(void) {
     assert(fa_backend_check(FA_BACKEND_ZINK_SYSTEM, &mali).status == FA_GATE_OK);
     assert(fa_backend_check(FA_BACKEND_ZINK_CUSTOM, &mali).status == FA_GATE_OK);
     assert(fa_backend_check(FA_BACKEND_LTW_NATIVE, &mali).status == FA_GATE_OK);
+    assert(fa_backend_check(FA_BACKEND_GL_CUSTOM, &mali).status == FA_GATE_OK);
+    assert(fa_backend_check(FA_BACKEND_GL_CUSTOM, &adreno).status == FA_GATE_OK);
     assert(fa_backend_check(FA_BACKEND_FREEDRENO_KGSL, &mali).status == FA_GATE_REJECT);
     assert(fa_backend_check(FA_BACKEND_FREEDRENO_KGSL, &adreno).status == FA_GATE_OK);
 

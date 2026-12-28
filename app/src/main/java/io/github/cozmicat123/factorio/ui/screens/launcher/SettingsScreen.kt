@@ -188,7 +188,7 @@ class SettingsScreen(private val launcher: LauncherActivity) {
 
     fun update() {
         val custom = DriverStore.find(paths, settings.customDriverId)
-        driverButton.text = if (settings.backend == Settings.BackendChoice.ZINK_CUSTOM && custom != null) {
+        driverButton.text = if ((settings.backend == Settings.BackendChoice.ZINK_CUSTOM || settings.backend == Settings.BackendChoice.GL_CUSTOM) && custom != null) {
             custom.name
         } else {
             settings.backend.label

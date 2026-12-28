@@ -114,8 +114,33 @@ object DriverProbe {
     private val RE_FAULT = Regex("""JM atom \d+ failed[^\n]*|DEVICE LOST[^\n]*|VK_ERROR_DEVICE_LOST[^\n]*""")
 
     fun driverKey(choice: BackendChoice, customDriverId: String? = null): String =
-        if (choice == BackendChoice.ZINK_CUSTOM && !customDriverId.isNullOrBlank()) "custom:$customDriverId"
-        else choice.id
+        if ((choice == BackendChoice.ZINK_CUSTOM || choice == BackendChoice.GL_CUSTOM) && !customDriverId.isNullOrBlank()) {
+            "custom:$customDriverId"
+        } else {
+            choice.id
+        }
+
+    internal fun parseRenderer(drawOutput: String): String = drawOutput.lines()
+        .firstOrNull { line ->
+            line.startsWith("drivercheck: ") &&
+                !line.startsWith("drivercheck: memory ") &&
+                !line.startsWith("drivercheck: memory unknown") &&
+                !line.startsWith("drivercheck: the picture ") &&
+                !line.startsWith("drivercheck: zink gated") &&
+                !line.startsWith("drivercheck: zink probe") &&
+                !line.startsWith("drivercheck: zink warning") &&
+                !line.startsWith("drivercheck: no S3TC") &&
+                !line.startsWith("drivercheck: no RGTC") &&
+                !line.startsWith("drivercheck: the ") &&
+                !line.startsWith("drivercheck: uploads:") &&
+                !line.startsWith("drivercheck: atlases ") &&
+                !line.startsWith("drivercheck: formats ") &&
+                !line.startsWith("drivercheck: no OpenGL") &&
+                !line.startsWith("drivercheck: cannot open") &&
+                !line.startsWith("drivercheck: out of memory") &&
+                !line.startsWith("drivercheck: mojoexec ")
+        }
+        ?.removePrefix("drivercheck: ")?.trim().orEmpty()
 
     fun readRecord(settings: Settings, key: String): Record? =
         settings.driverCheckJson(key)?.let { runCatching { Record.fromJson(it) }.getOrNull() }
@@ -189,10 +214,13 @@ object DriverProbe {
         val defaultChoice = BackendPlanner.defaultBackendFor(profile)
         val candidates = ArrayList<Pair<BackendChoice, String>>()
         candidates += defaultChoice to ""
-        if (profile.hasVulkan11 && profile.sdkInt >= 28) {
+        if (profile.sdkInt >= 28) {
             for (drv in installed) {
-                if (drv.vendor == Vendor.UNKNOWN || drv.vendor == profile.vendor) {
+                if (drv.vendor != Vendor.UNKNOWN && drv.vendor != profile.vendor) continue
+                if (drv.kind == DriverStore.DriverKind.VULKAN && profile.hasVulkan11) {
                     candidates += BackendChoice.ZINK_CUSTOM to drv.id
+                } else if (drv.kind == DriverStore.DriverKind.OPENGL) {
+                    candidates += BackendChoice.GL_CUSTOM to drv.id
                 }
             }
         }
@@ -225,8 +253,10 @@ object DriverProbe {
         }
 
         val (choice, customId) = chosen.first
+        val chosenCustom = installed.firstOrNull { it.id == customId }
         val hasNativeBc = when (choice) {
             BackendChoice.FREEDRENO_KGSL, BackendChoice.ZINK_CUSTOM, BackendChoice.ZINK_SYSTEM -> true
+            BackendChoice.GL_CUSTOM -> (chosenCustom?.isGlesWrapper != true) || profile.stockGlesHasBc
             BackendChoice.LTW_NATIVE -> profile.stockGlesHasBc
         }
         val small = lowRam || ramGb <= 4
@@ -302,9 +332,14 @@ object DriverProbe {
         val isLtw = choice == BackendChoice.LTW_NATIVE
         val isZink = choice == BackendChoice.ZINK_SYSTEM || choice == BackendChoice.ZINK_CUSTOM
         val isKgsl = choice == BackendChoice.FREEDRENO_KGSL
+        val glCustom = customDriver?.takeIf { choice == BackendChoice.GL_CUSTOM }
 
         val env = baseProbeEnv(paths)
-        env["FA_EGL_LIBRARY"] = if (isLtw) paths.libLtw.absolutePath else paths.libEglMesa.absolutePath
+        env["FA_EGL_LIBRARY"] = when {
+            glCustom != null -> glCustom.libraryFile.absolutePath
+            isLtw -> paths.libLtw.absolutePath
+            else -> paths.libEglMesa.absolutePath
+        }
         // LTW@ec0e899+ translates desktop OpenGL 3.3 Core to GLES 3.2..3.0 internally.
         env["FA_GLES_CONTEXT"] = "0"
 
@@ -324,6 +359,26 @@ object DriverProbe {
                     env["FA_QGL_CONFIG"] = paths.qglConfig.absolutePath
                 }
             }
+        } else if (glCustom != null) {
+            useBypass = true
+            val searchPath = "${glCustom.dir.absolutePath}:${paths.nativeLibs.absolutePath}"
+            env["FA_NATIVE_LIB_DIR"] = searchPath
+            env["LD_LIBRARY_PATH"] = searchPath
+            env["LIBGL_DRIVERS_PATH"] = glCustom.dir.absolutePath
+            if (glCustom.mesaDriver.isNotBlank()) {
+                env["MESA_LOADER_DRIVER_OVERRIDE"] = glCustom.mesaDriver
+            }
+            if (glCustom.isGlesWrapper) {
+                GLESProvider.nativeProvider().setEnvironment(env)
+                env["LIBGL_NOERROR"] = "1"
+                env["force_glsl_extensions_warn"] = "true"
+                env["allow_higher_compat_version"] = "true"
+                env["allow_glsl_extension_directive_midshader"] = "true"
+                if (glCustom.libraryName.contains("mobileglues", ignoreCase = true)) {
+                    env["MG_DIR_PATH"] = paths.shaderCache.absolutePath
+                }
+            }
+            glCustom.defaultEnv.forEach { (k, v) -> env[k] = v }
         } else {
             val glesProvider = GLESProvider.nativeProvider()
             glesProvider.setEnvironment(env)
@@ -378,9 +433,7 @@ object DriverProbe {
         val memMatch = RE_MEMORY.find(drawOutput)
         val memTotal = memMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val memAvail = memMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
-        val rendererLine = drawOutput.lines()
-            .firstOrNull { it.startsWith("drivercheck: ") && "memory" !in it && "picture" !in it && "zink" !in it && "no S3TC" !in it && "no RGTC" !in it }
-            ?.removePrefix("drivercheck: ")?.trim().orEmpty()
+        val rendererLine = parseRenderer(drawOutput)
 
         if (!drawPassed || fault.isNotEmpty()) {
             val err = when {
@@ -406,7 +459,9 @@ object DriverProbe {
         var atlasesOk: Boolean? = null
         var atlasesBack: Boolean? = null
         var atlasesCopies: Boolean? = null
-        val checkTextures = !isLtw || (choice == BackendChoice.LTW_NATIVE && profile.stockGlesHasBc)
+        val checkTextures = (!isLtw && glCustom == null) ||
+            (isLtw && profile.stockGlesHasBc) ||
+            (glCustom != null && (!glCustom.isGlesWrapper || profile.stockGlesHasBc))
         if (checkTextures) {
             onStep("Checking compressed atlases", 0.55f)
             val texRes = runTool(paths.binDriverCheck, listOf("textures"), env, timeoutSec = 45)

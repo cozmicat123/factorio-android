@@ -209,13 +209,13 @@ class DriverDialog(private val launcher: LauncherActivity) {
 
     private fun isEntryActive(entry: Entry): Boolean = when (entry) {
         is Entry.BuiltIn -> settings.backend == entry.choice
-        is Entry.Installed -> settings.backend == BackendChoice.ZINK_CUSTOM && settings.customDriverId == entry.driver.id
+        is Entry.Installed -> settings.backend == entry.driver.backendChoice && settings.customDriverId == entry.driver.id
         is Entry.Catalog -> false
     }
 
     private fun driverKeyFor(entry: Entry): String? = when (entry) {
         is Entry.BuiltIn -> DriverProbe.driverKey(entry.choice)
-        is Entry.Installed -> DriverProbe.driverKey(BackendChoice.ZINK_CUSTOM, entry.driver.id)
+        is Entry.Installed -> DriverProbe.driverKey(entry.driver.backendChoice, entry.driver.id)
         is Entry.Catalog -> null
     }
 
@@ -241,7 +241,11 @@ class DriverDialog(private val launcher: LauncherActivity) {
     private fun rebuildList() {
         val profile = launcher.deviceProfile()
         val installed = DriverStore.list(paths)
-        val avail = BackendPlanner.availableBackends(profile, installed.isNotEmpty()).associateBy { it.choice }
+        val avail = BackendPlanner.availableBackends(
+            profile,
+            hasCustomDriver = installed.any { it.kind == DriverStore.DriverKind.VULKAN },
+            hasCustomGlDriver = installed.any { it.kind == DriverStore.DriverKind.OPENGL },
+        ).associateBy { it.choice }
         entries.clear()
         list.clear()
 
@@ -265,11 +269,17 @@ class DriverDialog(private val launcher: LauncherActivity) {
         val catalogSources = DriverCatalog.sourcesFor(profile.vendor)
         val matchedSourceIds = HashSet<String>()
         for (drv in installed) {
-            val matched = catalogSources.firstOrNull { src ->
-                src.id !in matchedSourceIds && matchesCatalog(drv, src)
-            }
+            val matched = if (drv.kind == DriverStore.DriverKind.VULKAN) {
+                catalogSources.firstOrNull { src ->
+                    src.id !in matchedSourceIds && matchesCatalog(drv, src)
+                }
+            } else null
             if (matched != null) matchedSourceIds += matched.id
-            forYourGpu += Entry.Installed(drv, matched)
+            if (drv.kind == DriverStore.DriverKind.OPENGL && drv.vendor == Vendor.UNKNOWN) {
+                forAnyGpu += Entry.Installed(drv, null)
+            } else {
+                forYourGpu += Entry.Installed(drv, matched)
+            }
         }
         for (src in catalogSources) {
             if (src.id !in matchedSourceIds) {
@@ -394,7 +404,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
                 }
                 if (rec != null && rec.vulkanFormats.isNotEmpty()) fact("Formats", rec.vulkanFormats)
                 if (inUse) fact("Resolution", activeResolution())
-                fact("Textures", textureModeSummary(BackendChoice.ZINK_CUSTOM, profile, rec))
+                fact("Textures", textureModeSummary(entry.driver.backendChoice, profile, rec, entry.driver))
                 val drvSettings = perDriverSettingsSummary(entry)
                 if (drvSettings != null) fact("Settings", drvSettings)
                 key?.let { settings.driverOptions(it) }?.takeIf { it.isNotEmpty() }?.let { fact("Options", it) }
@@ -425,6 +435,13 @@ class DriverDialog(private val launcher: LauncherActivity) {
                     aboutByline.add(label(launcher, "by ", 13f, Factorio.FAINT))
                     aboutByline.add(link(launcher, src.author, src.url, 13f))
                     aboutText.text = src.about
+                } else if (entry.driver.kind == DriverStore.DriverKind.OPENGL) {
+                    aboutByline.add(label(launcher, "External OpenGL/EGL · ${entry.driver.libraryName}", 13f, Factorio.FAINT))
+                    aboutText.text = buildString {
+                        append("External Bionic OpenGL/EGL driver loaded in an isolated linker namespace.")
+                        if (entry.driver.mesaDriver.isNotBlank()) append(" Gallium driver: ${entry.driver.mesaDriver}.")
+                        if (entry.driver.isGlesWrapper) append(" OpenGL-over-GLES wrapper route.")
+                    }
                 } else {
                     aboutByline.add(label(launcher, "Library: ${entry.driver.libraryName}", 13f, Factorio.FAINT))
                     aboutText.text = "AdrenoTools Vulkan driver running through Mesa 26.3.2 Zink."
@@ -479,6 +496,14 @@ class DriverDialog(private val launcher: LauncherActivity) {
                         settings.useQglConfig = it
                         showRunning(entry, isEntryActive(entry))
                     }
+                } else if (entry.driver.kind == DriverStore.DriverKind.OPENGL &&
+                    entry.driver.isGlesWrapper &&
+                    !launcher.deviceProfile().stockGlesHasBc
+                ) {
+                    addDriverCheck("ASTC 4x4 texture cache", "Compress RGBA sprite atlases to ASTC 4x4 on disk.", settings.astcCache) {
+                        settings.astcCache = it
+                        showRunning(entry, isEntryActive(entry))
+                    }
                 }
             }
             is Entry.Catalog -> {}
@@ -515,7 +540,11 @@ class DriverDialog(private val launcher: LauncherActivity) {
                 }
                 else -> {}
             }
-            is Entry.Installed -> if (entry.driver.isQualcommProprietary) settings.useQglConfig = false
+            is Entry.Installed -> when {
+                entry.driver.isQualcommProprietary -> settings.useQglConfig = false
+                entry.driver.kind == DriverStore.DriverKind.OPENGL && entry.driver.isGlesWrapper ->
+                    settings.astcCache = !launcher.deviceProfile().stockGlesHasBc
+            }
             is Entry.Catalog -> {}
         }
         viewKey(viewing)
@@ -535,9 +564,11 @@ class DriverDialog(private val launcher: LauncherActivity) {
         choice: BackendChoice,
         profile: BackendPlanner.DeviceProfile,
         rec: DriverProbe.Record?,
+        custom: DriverStore.InstalledDriver? = null,
     ): String {
         val hasBc = when (choice) {
             BackendChoice.FREEDRENO_KGSL, BackendChoice.ZINK_CUSTOM, BackendChoice.ZINK_SYSTEM -> true
+            BackendChoice.GL_CUSTOM -> (custom?.isGlesWrapper != true) || profile.stockGlesHasBc
             BackendChoice.LTW_NATIVE -> profile.stockGlesHasBc
         }
         val low = hasBc && settings.spriteQuality == SpriteQuality.LOW
@@ -565,9 +596,14 @@ class DriverDialog(private val launcher: LauncherActivity) {
             }
             else -> null
         }
-        is Entry.Installed -> if (entry.driver.isQualcommProprietary) {
-            if (settings.useQglConfig) "qgl_config.txt" else "Default"
-        } else null
+        is Entry.Installed -> when {
+            entry.driver.isQualcommProprietary -> if (settings.useQglConfig) "qgl_config.txt" else "Default"
+            entry.driver.kind == DriverStore.DriverKind.OPENGL &&
+                entry.driver.isGlesWrapper &&
+                !launcher.deviceProfile().stockGlesHasBc ->
+                if (settings.astcCache) "ASTC 4x4 cache" else "Default"
+            else -> null
+        }
         is Entry.Catalog -> null
     }
 
@@ -586,7 +622,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
             }
             is Entry.Installed -> {
                 settings.customDriverId = entry.driver.id
-                settings.backend = BackendChoice.ZINK_CUSTOM
+                settings.backend = entry.driver.backendChoice
                 status.say("Selected ${entry.name}. Applies on next launch.")
                 rebuildList()
             }
@@ -599,7 +635,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
         val entry = entries[viewing] ?: return
         val (choice, custom) = when (entry) {
             is Entry.BuiltIn -> entry.choice to null
-            is Entry.Installed -> BackendChoice.ZINK_CUSTOM to entry.driver
+            is Entry.Installed -> entry.driver.backendChoice to entry.driver
             is Entry.Catalog -> return
         }
         startWork("Checking ${entry.name}")
@@ -622,13 +658,13 @@ class DriverDialog(private val launcher: LauncherActivity) {
     private fun removeSelected() {
         if (busy) return
         val entry = entries[viewing] as? Entry.Installed ?: return
-        val key = DriverProbe.driverKey(BackendChoice.ZINK_CUSTOM, entry.driver.id)
+        val key = DriverProbe.driverKey(entry.driver.backendChoice, entry.driver.id)
         DriverStore.remove(paths, entry.driver.id)
         settings.setDriverCheckJson(key, null)
         settings.setDriverOptions(key, "")
         if (settings.customDriverId == entry.driver.id) {
             settings.customDriverId = ""
-            if (settings.backend == BackendChoice.ZINK_CUSTOM) {
+            if (settings.backend == entry.driver.backendChoice) {
                 settings.backend = BackendPlanner.defaultBackendFor(launcher.deviceProfile())
             }
         }
@@ -645,7 +681,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
             finishWork()
             res.onSuccess { drv ->
                 settings.customDriverId = drv.id
-                settings.backend = BackendChoice.ZINK_CUSTOM
+                settings.backend = drv.backendChoice
                 LauncherLog.write(paths.launcherLog, "Imported custom driver: ${drv.name} (${drv.libraryName})")
                 status.say("Added ${drv.name}.")
                 viewing = "installed:${drv.id}"
@@ -671,7 +707,7 @@ class DriverDialog(private val launcher: LauncherActivity) {
             finishWork()
             res.onSuccess { drv ->
                 settings.customDriverId = drv.id
-                settings.backend = BackendChoice.ZINK_CUSTOM
+                settings.backend = drv.backendChoice
                 LauncherLog.write(paths.launcherLog, "Downloaded driver: ${drv.name} (${drv.libraryName})")
                 status.say("Installed ${drv.name}.")
                 viewing = "installed:${drv.id}"
@@ -718,8 +754,8 @@ class DriverDialog(private val launcher: LauncherActivity) {
                     viewKey(viewing)
                 } else {
                     if (updated.id != drv.id) {
-                        val oldKey = DriverProbe.driverKey(BackendChoice.ZINK_CUSTOM, drv.id)
-                        val newKey = DriverProbe.driverKey(BackendChoice.ZINK_CUSTOM, updated.id)
+                        val oldKey = DriverProbe.driverKey(drv.backendChoice, drv.id)
+                        val newKey = DriverProbe.driverKey(updated.backendChoice, updated.id)
                         val oldOpts = settings.driverOptions(oldKey)
                         if (oldOpts.isNotBlank()) settings.setDriverOptions(newKey, oldOpts)
                         settings.setDriverOptions(oldKey, "")

@@ -22,6 +22,7 @@ typedef enum fa_backend {
     FA_BACKEND_ZINK_CUSTOM,
     FA_BACKEND_FREEDRENO_KGSL,
     FA_BACKEND_LTW_NATIVE,
+    FA_BACKEND_GL_CUSTOM,
 } fa_backend_t;
 
 /*

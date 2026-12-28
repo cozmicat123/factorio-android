@@ -83,7 +83,7 @@ class HomeScreen(private val launcher: LauncherActivity) {
         }
         safeModeBanner.shown = safeModePrompt
         val version = GameImport.installedVersion(launcher)
-        val activeDriver = if (settings.backend == Settings.BackendChoice.ZINK_CUSTOM) {
+        val activeDriver = if (settings.backend == Settings.BackendChoice.ZINK_CUSTOM || settings.backend == Settings.BackendChoice.GL_CUSTOM) {
             DriverStore.find(paths, settings.customDriverId)?.name ?: settings.backend.label
         } else {
             settings.backend.label

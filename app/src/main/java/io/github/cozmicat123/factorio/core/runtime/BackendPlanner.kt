@@ -3,6 +3,7 @@ package io.github.cozmicat123.factorio.core.runtime
 import io.github.cozmicat123.factorio.core.drivers.DriverCatalog.Vendor
 import io.github.cozmicat123.factorio.core.drivers.DriverProbe
 import io.github.cozmicat123.factorio.core.drivers.DriverStore
+import io.github.cozmicat123.factorio.core.drivers.DriverStore.DriverKind
 import io.github.cozmicat123.factorio.core.system.Paths
 import io.github.cozmicat123.factorio.core.system.Settings
 import io.github.cozmicat123.factorio.core.system.Settings.BackendChoice
@@ -10,8 +11,8 @@ import io.github.cozmicat123.factorio.core.system.Settings.SpriteQuality
 
 /**
  * Pure, testable backend selection & environment planner for Option A runtime.
- * Enforces hardware gating, Mesa 26.3 Zink rules, toggle-incompatibility rules,
- * per-driver probe results/options, and libfactorio_gl_layer.so chaining.
+ * Enforces hardware gating, Mesa 26.3 Zink rules, external Bionic OpenGL/EGL .zip loading,
+ * toggle-incompatibility rules, per-driver probe results/options, and libfactorio_gl_layer.so chaining.
  */
 object BackendPlanner {
     data class DeviceProfile(
@@ -34,6 +35,7 @@ object BackendPlanner {
     data class LaunchPlan(
         val resolvedBackend: BackendChoice,
         val eglLibraryForMojoExec: String,
+        val mojoExecNativeDir: String,
         val useNamespaceBypass: Boolean,
         val forceGlesContext: Boolean,
         val glesMajorVersion: Int,
@@ -54,7 +56,11 @@ object BackendPlanner {
         if (profile.vendor == Vendor.ADRENO && profile.hasKgsl) BackendChoice.FREEDRENO_KGSL
         else BackendChoice.LTW_NATIVE
 
-    fun availableBackends(profile: DeviceProfile, hasCustomDriver: Boolean): List<BackendAvailability> = listOf(
+    fun availableBackends(
+        profile: DeviceProfile,
+        hasCustomDriver: Boolean,
+        hasCustomGlDriver: Boolean = false,
+    ): List<BackendAvailability> = listOf(
         BackendAvailability(
             BackendChoice.FREEDRENO_KGSL,
             profile.vendor == Vendor.ADRENO && profile.hasKgsl,
@@ -80,6 +86,15 @@ object BackendPlanner {
                 !profile.systemZinkSupported ->
                     profile.systemZinkReason.ifBlank { "Not probed yet or lacks Mesa 26.3 Zink baseline (VK_KHR_maintenance5)" }
                 else -> "Mesa 26.3.2 Zink on system Vulkan"
+            },
+        ),
+        BackendAvailability(
+            BackendChoice.GL_CUSTOM,
+            profile.sdkInt >= 28 && hasCustomGlDriver,
+            when {
+                profile.sdkInt < 28 -> "Requires Android 9+"
+                !hasCustomGlDriver -> "Import an external Bionic OpenGL/EGL driver .zip first"
+                else -> "External Bionic OpenGL/EGL driver"
             },
         ),
         BackendAvailability(
@@ -112,8 +127,15 @@ object BackendPlanner {
     ): LaunchPlan {
         val warnings = ArrayList<String>()
         val requested = settings.backend
-        val usableCustom = customDriver?.takeIf {
-            profile.hasVulkan11 && profile.sdkInt >= 28 &&
+        val usableCustomVulkan = customDriver?.takeIf {
+            it.kind == DriverKind.VULKAN &&
+                profile.hasVulkan11 &&
+                profile.sdkInt >= 28 &&
+                (it.vendor == Vendor.UNKNOWN || it.vendor == profile.vendor)
+        }
+        val usableCustomGl = customDriver?.takeIf {
+            it.kind == DriverKind.OPENGL &&
+                profile.sdkInt >= 28 &&
                 (it.vendor == Vendor.UNKNOWN || it.vendor == profile.vendor)
         }
         val resolved = when (requested) {
@@ -124,7 +146,7 @@ object BackendPlanner {
                     BackendChoice.LTW_NATIVE
                 }
             BackendChoice.ZINK_CUSTOM ->
-                if (usableCustom != null) BackendChoice.ZINK_CUSTOM
+                if (usableCustomVulkan != null) BackendChoice.ZINK_CUSTOM
                 else {
                     warnings += "No compatible custom Vulkan driver selected; falling back to default backend."
                     defaultBackendFor(profile)
@@ -135,20 +157,33 @@ object BackendPlanner {
                     warnings += "System Vulkan lacks Mesa 26.3 Zink baseline; falling back to default backend."
                     defaultBackendFor(profile)
                 }
+            BackendChoice.GL_CUSTOM ->
+                if (usableCustomGl != null) BackendChoice.GL_CUSTOM
+                else {
+                    warnings += "No compatible external OpenGL/EGL driver selected; falling back to default backend."
+                    defaultBackendFor(profile)
+                }
             BackendChoice.LTW_NATIVE -> BackendChoice.LTW_NATIVE
         }
 
-        val activeCustom = if (resolved == BackendChoice.ZINK_CUSTOM) usableCustom else null
+        val activeCustom = when (resolved) {
+            BackendChoice.ZINK_CUSTOM -> usableCustomVulkan
+            BackendChoice.GL_CUSTOM -> usableCustomGl
+            else -> null
+        }
         val driverKey = DriverProbe.driverKey(resolved, activeCustom?.id)
         val probeRecord = DriverProbe.readRecord(settings, driverKey)
 
         val isLtw = resolved == BackendChoice.LTW_NATIVE
         val isZink = resolved == BackendChoice.ZINK_CUSTOM || resolved == BackendChoice.ZINK_SYSTEM
         val isKgsl = resolved == BackendChoice.FREEDRENO_KGSL
+        val glCustom = activeCustom?.takeIf { resolved == BackendChoice.GL_CUSTOM }
+        val useGlesRoute = isLtw || (glCustom != null && glCustom.isGlesWrapper)
 
         val hasNativeBc = when {
             isKgsl -> true
             isZink -> true
+            glCustom != null -> !glCustom.isGlesWrapper || profile.stockGlesHasBc
             else -> profile.stockGlesHasBc
         }
 
@@ -160,8 +195,17 @@ object BackendPlanner {
         val useGpuCompression = canUseGpuCompression(profile, resolved, probeRecord, useLowSprites, useAstcCache)
         val useGlLayer = useLowSprites || useAstcCache
 
-        val baseEglPath = if (isLtw) paths.libLtw.absolutePath else paths.libEglMesa.absolutePath
+        val baseEglPath = when {
+            glCustom != null -> glCustom.libraryFile.absolutePath
+            isLtw -> paths.libLtw.absolutePath
+            else -> paths.libEglMesa.absolutePath
+        }
         val eglForMojoExec = if (useGlLayer) paths.libGlLayer.absolutePath else baseEglPath
+        val mojoExecNativeDir = if (glCustom != null) {
+            "${glCustom.dir.absolutePath}:${paths.nativeLibs.absolutePath}"
+        } else {
+            paths.nativeLibs.absolutePath
+        }
 
         val env = LinkedHashMap<String, String>()
         env["HOME"] = paths.home.absolutePath
@@ -174,7 +218,7 @@ object BackendPlanner {
         env["SDL_MOUSE_TOUCH_EVENTS"] = "0"
         env["MESA_SHADER_CACHE_DIR"] = paths.shaderCache.absolutePath
         env["MESA_GLSL_CACHE_DIR"] = paths.shaderCache.absolutePath
-        env["LIBGL_DRIVERS_PATH"] = paths.nativeLibs.absolutePath
+        env["LIBGL_DRIVERS_PATH"] = glCustom?.dir?.absolutePath ?: paths.nativeLibs.absolutePath
         if (settings.detailedLogs) {
             env["FACTORIO_LOADER_LOG"] = "1"
             env["MESA_DEBUG"] = "1"
@@ -192,6 +236,22 @@ object BackendPlanner {
             env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
             env["MESA_GL_VERSION_OVERRIDE"] = "4.6"
             env["MESA_GLSL_VERSION_OVERRIDE"] = "460"
+        } else if (glCustom != null) {
+            useBypass = true
+            if (glCustom.mesaDriver.isNotBlank()) {
+                env["MESA_LOADER_DRIVER_OVERRIDE"] = glCustom.mesaDriver
+            }
+            if (glCustom.isGlesWrapper) {
+                GLESProvider.nativeProvider().setEnvironment(env)
+                env["LIBGL_NOERROR"] = "1"
+                env["force_glsl_extensions_warn"] = "true"
+                env["allow_higher_compat_version"] = "true"
+                env["allow_glsl_extension_directive_midshader"] = "true"
+                if (glCustom.libraryName.contains("mobileglues", ignoreCase = true)) {
+                    env["MG_DIR_PATH"] = paths.shaderCache.absolutePath
+                }
+            }
+            glCustom.defaultEnv.forEach { (k, v) -> env[k] = v }
         } else {
             val glesProvider = GLESProvider.nativeProvider()
             glesProvider.setEnvironment(env)
@@ -217,8 +277,8 @@ object BackendPlanner {
         // Apply per-driver custom NAME=value testing options last so user overrides take effect.
         parseExtraOptions(settings.driverOptions(driverKey)).forEach { (k, v) -> env[k] = v }
 
-        val useQgl = activeCustom != null && activeCustom.isQualcommProprietary &&
-            settings.useQglConfig && paths.qglConfig.isFile
+        val useQgl = resolved == BackendChoice.ZINK_CUSTOM && activeCustom != null &&
+            activeCustom.isQualcommProprietary && settings.useQglConfig && paths.qglConfig.isFile
 
         val cacheMaker = buildString {
             append(resolved.id)
@@ -228,10 +288,11 @@ object BackendPlanner {
         return LaunchPlan(
             resolvedBackend = resolved,
             eglLibraryForMojoExec = eglForMojoExec,
+            mojoExecNativeDir = mojoExecNativeDir,
             useNamespaceBypass = useBypass,
             forceGlesContext = false,
             glesMajorVersion = 0,
-            useGlesRoute = isLtw,
+            useGlesRoute = useGlesRoute,
             customDriver = activeCustom,
             useQglConfig = useQgl,
             useGlLayer = useGlLayer,

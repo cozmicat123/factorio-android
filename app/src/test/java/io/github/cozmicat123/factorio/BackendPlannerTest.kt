@@ -18,7 +18,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class BackendPlannerTest {
     @get:Rule
@@ -361,5 +365,127 @@ class BackendPlannerTest {
         assertTrue(lowPlan.useGlLayer)
         assertEquals(p.libGlLayer.absolutePath, lowPlan.eglLibraryForMojoExec)
         assertEquals("1", lowPlan.env["FA_GL_LAYER_HALF"])
+    }
+
+    @Test
+    fun parseRendererRetainsZinkRendererAndSkipsDiagnosticLines() {
+        val zinkOut = """
+            ZINK: acquired mojoexec vulkan handle 0xdeadbeef
+            drivercheck: zink warning: experimental feature
+            drivercheck: zink Vulkan 1.4(Turnip Adreno (TM) 750 (MESA_TURNIP))
+            drivercheck: memory 11403 MB, 11397 MB available
+            drivercheck: the picture is right
+        """.trimIndent()
+        assertEquals("zink Vulkan 1.4(Turnip Adreno (TM) 750 (MESA_TURNIP))", DriverProbe.parseRenderer(zinkOut))
+
+        val panvkOut = """
+            drivercheck: zink Vulkan 1.4(PanVK-G57 MC2 (MESA_PANVK))
+            drivercheck: memory 4254 MB, 4248 MB available
+            drivercheck: the picture is right
+        """.trimIndent()
+        assertEquals("zink Vulkan 1.4(PanVK-G57 MC2 (MESA_PANVK))", DriverProbe.parseRenderer(panvkOut))
+
+        val gatedOut = """
+            drivercheck: zink gated off: Vulkan 1.3 (Adreno (TM) 750) lacks VK_KHR_maintenance5
+        """.trimIndent()
+        assertEquals("", DriverProbe.parseRenderer(gatedOut))
+
+        val ltwOut = """
+            drivercheck: Mali-G57 MC2
+            drivercheck: memory unknown: no GL_NVX_gpu_memory_info
+            drivercheck: no S3TC, so no BC1, BC3 and mipmapped squares
+            drivercheck: no RGTC, so no BC4 and BC5 squares
+            drivercheck: the picture is right
+        """.trimIndent()
+        assertEquals("Mali-G57 MC2", DriverProbe.parseRenderer(ltwOut))
+    }
+
+    @Test
+    fun externalOpenGlZipImportsAndPlansGalliumAndGlesWrapperRoutes() {
+        fun buildZip(entries: Map<String, ByteArray>): ByteArray {
+            val out = ByteArrayOutputStream()
+            ZipOutputStream(out).use { zos ->
+                for ((k, v) in entries) {
+                    zos.putNextEntry(ZipEntry(k))
+                    zos.write(v)
+                    zos.closeEntry()
+                }
+            }
+            return out.toByteArray()
+        }
+
+        val p = paths()
+        val panfrostZip = buildZip(
+            mapOf(
+                "meta.json" to """
+                    {"type":"opengl","name":"Mesa Panfrost 27.0","libraryName":"libEGL_mesa.so","mesaDriver":"panfrost","vendor":"Mali","env":{"PAN_MESA_DEBUG":"deqp"}}
+                """.trimIndent().toByteArray(),
+                "libEGL_mesa.so" to "fake-bionic-egl".toByteArray(),
+                "libgallium_dri.so" to "fake-bionic-dri".toByteArray(),
+            ),
+        )
+        val installedPanfrost = DriverStore.installZipStream(
+            paths = p,
+            input = ByteArrayInputStream(panfrostZip),
+            sourceName = "panfrost-27.zip",
+            deviceVendor = Vendor.MALI,
+            sdkInt = 34,
+            validateEntry = { !it.contains("..") && !it.startsWith("/") },
+            validateMeta = { _, _, _, _, _, _, _ -> "OK|2|" },
+            validateElf = { "OK|" },
+        )
+        assertEquals(DriverStore.DriverKind.OPENGL, installedPanfrost.kind)
+        assertEquals(BackendChoice.GL_CUSTOM, installedPanfrost.backendChoice)
+        assertEquals("panfrost", installedPanfrost.mesaDriver)
+        assertFalse(installedPanfrost.isGlesWrapper)
+        assertEquals("deqp", installedPanfrost.defaultEnv["PAN_MESA_DEBUG"])
+
+        val maliProfile = DeviceProfile(
+            vendor = Vendor.MALI,
+            renderer = "Mali-G57 MC2",
+            hasKgsl = false,
+            hasVulkan11 = true,
+            stockGlesHasBc = false,
+            systemZinkSupported = false,
+            systemZinkReason = "",
+            sdkInt = 34,
+        )
+        val settings = Settings(FakePrefs())
+        settings.backend = BackendChoice.GL_CUSTOM
+        settings.customDriverId = installedPanfrost.id
+        val panPlan = BackendPlanner.plan(maliProfile, settings, p, installedPanfrost)
+        assertEquals(BackendChoice.GL_CUSTOM, panPlan.resolvedBackend)
+        assertEquals(installedPanfrost.libraryFile.absolutePath, panPlan.eglLibraryForMojoExec)
+        assertEquals("${installedPanfrost.dir.absolutePath}:${p.nativeLibs.absolutePath}", panPlan.mojoExecNativeDir)
+        assertEquals(installedPanfrost.dir.absolutePath, panPlan.env["LIBGL_DRIVERS_PATH"])
+        assertEquals("panfrost", panPlan.env["MESA_LOADER_DRIVER_OVERRIDE"])
+        assertEquals("deqp", panPlan.env["PAN_MESA_DEBUG"])
+        assertTrue(panPlan.useNamespaceBypass)
+        assertTrue(panPlan.hasNativeBc)
+        assertFalse(panPlan.useGlesRoute)
+        assertFalse(panPlan.useGlLayer)
+
+        val mgZip = buildZip(mapOf("libmobileglues.so" to "fake-bionic-mg".toByteArray()))
+        val installedMg = DriverStore.installZipStream(
+            paths = p,
+            input = ByteArrayInputStream(mgZip),
+            sourceName = "mobileglues-bionic.zip",
+            deviceVendor = Vendor.MALI,
+            sdkInt = 34,
+            validateEntry = { !it.contains("..") && !it.startsWith("/") },
+            validateMeta = { _, _, _, _, _, _, _ -> "WARN|0|Unrecognized" },
+            validateElf = { "OK|" },
+        )
+        assertEquals(DriverStore.DriverKind.OPENGL, installedMg.kind)
+        assertTrue(installedMg.isGlesWrapper)
+        settings.customDriverId = installedMg.id
+        val mgPlan = BackendPlanner.plan(maliProfile, settings, p, installedMg)
+        assertEquals(BackendChoice.GL_CUSTOM, mgPlan.resolvedBackend)
+        assertTrue(mgPlan.useGlesRoute)
+        assertTrue(mgPlan.useAstcCache)
+        assertTrue(mgPlan.useGlLayer)
+        assertEquals(p.libGlLayer.absolutePath, mgPlan.eglLibraryForMojoExec)
+        assertEquals(installedMg.libraryFile.absolutePath, mgPlan.env["FA_GL_LAYER_EGL"])
+        assertEquals(p.shaderCache.absolutePath, mgPlan.env["MG_DIR_PATH"])
     }
 }

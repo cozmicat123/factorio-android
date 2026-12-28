@@ -112,6 +112,7 @@ class Settings(private val prefs: SharedPreferences) {
         FREEDRENO_KGSL("freedreno-kgsl", "Freedreno KGSL"),
         ZINK_CUSTOM("zink-custom", "Zink (Custom Vulkan)"),
         ZINK_SYSTEM("zink-system", "System Vulkan"),
+        GL_CUSTOM("gl-custom", "Custom OpenGL / EGL"),
         LTW_NATIVE("ltw-native", "OpenGL ES (LTW)"),
     }
 

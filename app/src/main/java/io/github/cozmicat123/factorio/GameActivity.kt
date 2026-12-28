@@ -128,9 +128,9 @@ class GameActivity : FullScreenActivity(scaled = false) {
         }
 
         System.loadLibrary("mojoexec")
-        MojoExec.setNativeLibraryDir(paths.nativeLibs.absolutePath)
+        MojoExec.setNativeLibraryDir(plan.mojoExecNativeDir)
         MojoExec.setUseBigCoreAffinity(settings.bigCoreAffinity)
-        if (plan.customDriver != null) {
+        if (plan.resolvedBackend == Settings.BackendChoice.ZINK_CUSTOM && plan.customDriver != null) {
             MojoExec.configureCustomVulkanDriver(plan.customDriver.libraryName, plan.customDriver.dir.absolutePath)
             if (plan.useQglConfig) {
                 MojoExec.setQglConfigPath(paths.qglConfig.absolutePath)
