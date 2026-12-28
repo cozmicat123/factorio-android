@@ -12,7 +12,7 @@ Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
 3. When `useGlLayer` is true (`BackendPlanner.kt:196`), `libfactorio_gl_layer.so` (`gl_layer.c:114-148`) reads `FA_GL_LAYER_{EGL,GL,HALF,ASTC,ASTC_PINS,GPU_MEMORY}`; ASTC and Low-sprite halving are mutually exclusive (`gl_layer.c:138-141`).
 
 ## Invariants & Non-Obvious Traps (`VERIFIED`)
-- **Mesa `26.3.2` Zink `gl21_baseline` gate (`gpu_gating.c:145-188`, `pin: 48015f9`):** Upstream MR `!41729` makes `VK_KHR_maintenance5` mandatory alongside `maintenance1`, `create_renderpass2`, `dynamic_rendering`, `descriptor_update_template`, native `timelineSemaphore`, and `robustness2.nullDescriptor`. Release builds (`-Db_ndebug=true` in `build-mesa.sh:48`) fail `eglInitialize` silently with `0x3001` if missing. Do NOT bypass `maint5`, do NOT ship Legacy Mesa `23.0.4` Zink, and do NOT ship Mojo `justicia-h2` `libEGL_mesa.so` (`graphics-backends.yml:139-143` blocks `arc4random_buf`).
+- **Mesa `26.3.2` Zink `gl21_baseline` gate (`gpu_gating.c:146-189`, `pin: 48015f9`):** Upstream MR `!41729` makes `VK_KHR_maintenance5` mandatory alongside `maintenance1`, `create_renderpass2`, `dynamic_rendering`, `descriptor_update_template`, native `timelineSemaphore`, and `robustness2.nullDescriptor`. Release builds (`-Db_ndebug=true` in `build-mesa.sh:48`) fail `eglInitialize` silently with `0x3001` if missing. Do NOT bypass `maint5`, do NOT ship Legacy Mesa `23.0.4` Zink, and do NOT ship Mojo `justicia-h2` `libEGL_mesa.so` (`graphics-backends.yml:139-143` blocks `arc4random_buf`).
 - **Mesa `26.3.2` (`a517285df2`, `gallium-drivers=zink,freedreno`, `freedreno-kmds=kgsl`, static `libdrm`, `build-mesa.sh:42-78`) — 6 active patches (`pin: 48015f9`):**
   1. `01-android-kopper-desktop-gl-prerotation.patch` (Android Kopper/ANW/desktop GL/pre-rotation)
   2. `02-zink-mojoexec-and-xclipse.patch` (`zink_screen.c` `libmjlvlk.so` hook + Xclipse)
@@ -35,7 +35,7 @@ Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
   - `libfactorio_gl_layer.so` (GPL-3.0, `ASTCENC_NEON=1`, no SVE/dotprod, `-static-libstdc++`, `CMakeLists.txt:110-162`) intercepts `>= 4096px` (`ASTC_FROM`/`ASTC_SPRITE`, `gl_layer.c:1499-1500`) uncompressed `GL_RGBA`/`GL_UNSIGNED_BYTE` atlases/sprites into ASTC 4x4 with disk cache (`cache/astc`, `FactorioAndA4` fast-start marker), halves BC1/BC3/BC4/BC5 (`gl_layer.c:56-62`) in Low mode, and probes `mg_texture_bytes` (`gl_layer.c:127`) if MobileGlues is present. Does NOT transcode BC4/BC5 to EAC.
   - Adreno `LTW` stubs `glCopyImageSubData` (`copies=0` -> keep `Compression.GPU` off, `BackendPlanner.kt:309-322`); Adreno GLES partial-block compressed edge uploads require reaching both right & bottom edges (`gl_layer.c:335-337`).
   - `drivercheck.c:570-582` gates BC4/BC5 square tests on `GL_EXT_texture_compression_rgtc`/`GL_ARB_texture_compression_rgtc` when running under `OpenLTW` or `gles_mode`.
-  - `gpu_gating.c:255-294` classifies Adreno/Mali/Xclipse/PowerVR sonames including abbreviated `vulkan.adr*` / `vulkan.ad[0-9]*` and falls back to `meta.name` / `meta.vendor`.
+  - `gpu_gating.c:261-300,339-345` classifies Adreno/Mali/Xclipse/PowerVR sonames including abbreviated `vulkan.adr*` / `vulkan.ad[0-9]*` and falls back to `meta.name` / `meta.vendor`.
   - Rejected: `leegao/bcn_layer` (Vulkan-only, no disk cache), `Pipetto-crypto` wrapper, built-in `MobileGlues` (`glslang`+`SPIRV-Cross` bloat + 14-patch surface; optional external `.zip` only if needed).
 - **Proprietary Driver Debugging Playbook (Mali / Adreno / Xclipse):**
   1. Trap stalled allocators/semaphores with a minimal ARM64 `ptrace` breakpoint (`BRK` + single-step) to capture the offending GL/GLES/Vulkan entry point and caller stack.
@@ -48,7 +48,7 @@ Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
 | --- | --- | --- |
 | `patches/mesa/*` or `scripts/graphics/build-mesa.sh` | `.github/workflows/{graphics-backends,android-apk-ci}.yml` cache keys (`graphics-backends.yml:49`, `android-apk-ci.yml:55`) | `graphics-backends.yml` (`patch --fuzz=0` + ELF audit) + OP12 live test |
 | `patches/ltw/*` or `scripts/graphics/build-ltw.sh` | `build-ltw.sh:15` explicit patch list; `{graphics-backends,android-apk-ci}.yml` cache keys | `graphics-backends.yml` + Mali-G57 & OP12 `fa-drivercheck` + live exit 0 |
-| `native/gl_layer/*` or `gl_layer.map` | `native/tests/{mock_gl,test_gl_layer}.c`, `BackendPlanner.kt:196-215`, `CMakeLists.txt:107-162` | Host ASan+UBSan `test_gl_layer` (default + `--half`) + Mali-G57 ASTC launch |
+| `native/gl_layer/*` or `gl_layer.map` | `native/tests/{mock_gl,test_gl_layer}.c`, `BackendPlanner.kt:196-203,265-275`, `CMakeLists.txt:107-162` | Host ASan+UBSan `test_gl_layer` (default + `--half`) + Mali-G57 ASTC launch |
 | `native/graphics/{gpu_gating,drivercheck,speedtest,fa_egl_host}.*` | `native/tests/test_gpu_gating.c`, `DriverProbe.kt`, `native/app_jni/factorio_jni.c` | Host ASan+UBSan `test_gpu_gating` + `native-ci.yml` `clang-tidy` + on-device probe |
 
 ## Upstream Mirrors
