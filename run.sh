@@ -9,6 +9,11 @@ fi
 RUN_NAME="$1"
 shift 2
 
+if ! [[ "${RUN_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  echo "ERROR: run-name must match [A-Za-z0-9._-]+ (got: ${RUN_NAME})" >&2
+  exit 2
+fi
+
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PROJECT="$(basename "$ROOT")"
 DL_DIR="${HOME}/storage/downloads"
@@ -18,9 +23,9 @@ CHUNK_MAX_BYTES="${RUN_CHUNK_BYTES:-180000}"
 
 mkdir -p "${LOG_DIR}"
 LOG="${LOG_DIR}/${RUN_NAME}.txt"
-rm -f "${LOG}" "${LOG_DIR}/${DL_PREFIX}"*.txt
+rm -f "${LOG}" "${LOG_DIR}/${DL_PREFIX}.txt" "${LOG_DIR}/${DL_PREFIX}-part"*.txt
 if [ -d "${DL_DIR}" ]; then
-  rm -f "${DL_DIR}/${DL_PREFIX}"*.txt
+  rm -f "${DL_DIR}/${DL_PREFIX}.txt" "${DL_DIR}/${DL_PREFIX}-part"*.txt
 fi
 
 exec 3>&1 4>&2
@@ -42,6 +47,7 @@ TICKER_PID=$!
 
 finish() {
   local rc=$?
+  local py_rc=0
   set +e
   trap - EXIT INT TERM
   if [ -n "${TICKER_PID:-}" ]; then
@@ -51,7 +57,7 @@ finish() {
   exec 1>&3 2>&4
   printf '\nFINAL_EXIT_CODE=%d\n' "${rc}" >> "${LOG}"
 
-  python3 - "${LOG}" "${DL_DIR}" "${DL_PREFIX}" "${RUN_NAME}" "${CHUNK_MAX_BYTES}" "${rc}" <<'PYEOF'
+  python3 - "${LOG}" "${DL_DIR}" "${DL_PREFIX}" "${RUN_NAME}" "${CHUNK_MAX_BYTES}" "${rc}" <<'PYEOF' || py_rc=$?
 import hashlib, os, sys
 
 log_path, dl_dir, dl_prefix, run_name, max_bytes_s, rc_s = sys.argv[1:7]
@@ -84,13 +90,12 @@ if cur or not chunks:
 
 n_parts = len(chunks)
 out_dir = dl_dir if os.path.isdir(dl_dir) else os.path.dirname(log_path)
-if os.path.isdir(dl_dir):
-    for name in os.listdir(dl_dir):
-        if name.startswith(dl_prefix) and name.endswith(".txt"):
-            try:
-                os.remove(os.path.join(dl_dir, name))
-            except OSError:
-                pass
+for name in os.listdir(out_dir):
+    if name == f"{dl_prefix}.txt" or (name.startswith(f"{dl_prefix}-part") and name.endswith(".txt")):
+        try:
+            os.remove(os.path.join(out_dir, name))
+        except OSError:
+            pass
 
 written = []
 for part_idx, (l_start, l_end, payload) in enumerate(chunks, 1):
@@ -118,6 +123,10 @@ if os.path.isdir(dl_dir):
 else:
     print(f"DONE (exit={rc}) | parts={n_parts} | dir={out_dir} | files={written} | full_sha256={full_sha}")
 PYEOF
+
+  if [ "${rc}" -eq 0 ] && [ "${py_rc}" -ne 0 ]; then
+    rc="${py_rc}"
+  fi
   exit "${rc}"
 }
 trap finish EXIT

@@ -1,29 +1,37 @@
-# AGENTS.md (attach pack-factorio-android.txt in a new chat, then type: start)
+# AGENTS.md (attach pack-factorio-android.txt at new chat start, then type: start)
 
-## Project & Constraints
-- **Goal:** Run the untouched Linux `arm64` Factorio client natively on unrooted Android (Adreno, Mali, PowerVR, Xclipse) with playable video, input, and audio.
-- **Hard limits:** Unrooted only; zero `proot`/VM/X11/`libhybris`; zero telemetry; never commit proprietary Factorio files or secrets; use official `SDL3_DYNAMIC_API` only (no C++ binary-offset hooks, so game updates do not break the loader).
-- **Environment:** Maintainer works phone-only in Termux on OnePlus 12 (`CPH2573`, unrooted YAAP Android 17, no PC, 27W TEC cooler). Repo: `~/factorio-android` (`main` trunk-based; short branches only for risky work; Git tags for releases).
+## Project
+- **Goal:** Run untouched Linux `arm64` Factorio natively on unrooted Android.
+- **Hard limits:** Unrooted; no `proot`/VM/X11/`libhybris`/telemetry; never commit Factorio/secrets; `SDL3_DYNAMIC_API` only.
+- **Target:** Android `arm64-v8a` (`minSdk 29`; Adreno/Mali/PowerVR/Xclipse).
+- **Dev machine:** OnePlus 12 (`CPH2573`), unrooted YAAP, Termux-only, no PC.
+- **Workspace:** `~/factorio-android` (`https://github.com/cozmicat123/factorio-android`, `main`)
 
-## Core Operating Rules
-1. **Session start:** On `start`, echo the exact `sha256` from `END_OF_PACK`, read `STATE.md`, and work only on `Active Phase` / `Next` until `Stop When` is met (prevents scope drift across long threads).
-2. **Phase stop & handoff:** When `Stop When` is met (or on drift/`switch`/`reset`), record every agreed decision in `AGENTS.md`/`STATE.md`/`KNOWLEDGE.md`, advance phase fields, commit/push, run `./pack.sh`, and end with:
+## Operating Rules
+1. **Session start:** On `start`, echo `sha256` from `END_OF_PACK`, read `STATE.md`, and work only on `Active Phase` / `Next` until `Stop When` (or the active playbook scope).
+2. **Phase stop:** At `Stop When` (or drift/`switch`/`reset`), emit one command to update `STATE.md` (and touched `KNOWLEDGE.md`/`docs/*.md`), commit/push if git-backed, and run `./pack.sh`; tell the user to switch on `Packed:` or paste back on error. On casual boundary replies (`continue`, `next`, `go ahead`), output only:
    `DONE: open a new chat, attach pack-factorio-android.txt, type: start.`
-   Treat casual replies (`continue`, `next`, `go ahead`) at a phase boundary as finishing/packing unless the owner writes literal `OVERRIDE PHASE STOP`.
-   - **Gated subphase splits:** Split a large phase (e.g., `2B.1` diagnosis -> `2B.2` implementation) only when (a) a clean milestone/verdict is reached, (b) heavy tool logs, dead ends, or large remaining implementation create real context drag, and (c) exact `file:line`, symbols, root causes, and patch/test specs are written to `STATE.md`/git first (tag temporary test flags as one-off). Stay in the current chat for small bounded fixes or mid-diagnosis loops, avoid chaining 3+ research-only resets without verified commits, and explain any proposed split in 1–2 lines.
-3. **Inspect before editing:** Read and quote the exact `file:line` and symbol from the live repo before writing any edit, patch, hook, or regex (prevents hallucinated edits). Keep diffs strictly scoped to the task—treat discussion questions as read-only and avoid unrequested refactors.
-4. **Prove root cause & trust live code over docs:** Treat user leads, bug reports, and `KNOWLEDGE.md` as hypotheses until verified against live logs, binaries (`strings`/ELF), or source, labeling findings **VERIFIED** vs. **HYPOTHESIS**. When documentation (`STATE.md`, `KNOWLEDGE.md`) and existing code disagree, follow existing code and report each inconsistency (prevents stale-doc overrides). Revert failed fixes and inspect before retrying; if 2 consecutive fix attempts fail to move the witness, stop patching, revert to clean `HEAD`, and re-diagnose or split to a fresh chat (prevents thrashing).
-5. **Primary sources only:** Back technical decisions with upstream code, official docs, releases, or on-device tests; write `UNKNOWN` and inspect rather than guessing from memory.
-6. **Upstream-first reuse:** Reuse proven upstream code, build scripts, and patches via submodules or minimal declarative patches (shrinks custom bug surface). Snapshot adapted originals in `.cache/` and verify changes with `diff -u`; scan large repos by directory/filename before reading files.
-7. **Witness-gated audits & adversarial checks:** On any audit or "is it fine?" check, run deterministic verifiers first (compiler/lint/sanitizers/tests/device logs), then probe uncovered branches, state transitions, and boundary contracts. Do not edit production code without a concrete failure witness (exact `file:line`, triggering input/state, and a failing check/log or fail-to-pass reproduction test first); leave unproven suspicions untouched as `HYPOTHESIS`. Treat `NO VERIFIED DEFECTS` as a valid, expected verdict once checks and invariant probes pass; treat existing tests, lints, sanitizers, and CI gates as protected oracles—never weaken, skip, suppress, or special-case them to turn a failing check green without explicit owner approval (prevents reward hacking); run one bounded audit pass per milestone, fix only witnessed defects, re-verify, and stop (blocks sycophantic churn without rubber-stamping weak tests).
+   Continue only on literal `OVERRIDE PHASE STOP`.
+3. **Subphase split:** Split mid-phase only at a clean milestone when context degrades and exact findings/`Next` are saved in `STATE.md`; stay in-chat for small fixes or active loops.
+4. **Truth priority:** Live output and primary sources outrank docs, training memory, and user hypotheses; on conflict, show proof and recommend the better option before acting. Write `UNKNOWN` and inspect instead of guessing; list real paths before treating an empty search or `ENOENT` as absence.
+5. **Memory tiers:** Reuse `VERIFIED (pin: <id>)` unless the pin changed or live output conflicts; test `HYPOTHESIS` before acting; inspect `LIVE STATE` before editing (on conflict with `VERIFIED`, follow live reality and fix the doc).
+6. **Read before write:** Never edit unseen files or state. Batch read-only inspection (target + directly coupled files/configs) into one turn, then quote `file:line` or live output before a scoped edit.
+7. **Witness gate:** Edit working files only for an explicit requirement or verified failure witness (location, trigger, failing output). On checks, run real verifiers first, leave unproven concerns as `HYPOTHESIS`, report `NO VERIFIED DEFECTS` (checks passed + paths untested) when clean, and stop after verifying witnessed fixes. Never weaken checks without approval.
+8. **Loop breaker:** Revert failed edits; after 2 consecutive failures on the same issue, stop patching, restore clean state, and re-diagnose or split chats.
+9. **No shortcuts:** Fix root causes and use or install the proper tool rather than hacky workarounds that introduce regressions or hidden trade-offs.
 
-## Owner Workflow (Phone-Only Termux)
-- **Reply shape:** (1) 1–2 lines stating what and why; (2) one re-runnable Termux block wrapped in `( ... )`; (3) exact `Paste back:` or `Attach:` line. Apply all edits via commands (`cat <<'EOF'`, `python3`, `sed`, `git apply`) and keep triple backticks/tildes out of command blocks.
-- **Major decisions:** Explain big product or UX trade-offs in plain English with your researched recommendation before acting.
-- **Output routing:** Run commands `> 15` lines or outputs `> 80` lines through `./run.sh <name> -- ...` and ask to attach its output file(s). Wrap short outputs (`<= 80` lines) in `--- OUTPUT START ---` / `--- OUTPUT END ---`. Verify writes inline with `wc -l`, `git diff --stat`, and syntax checks.
-- **Termux & Downloads hygiene:** Use `$TMPDIR`/`.cache/` (Android lacks writable `/tmp`), `ln -s` (no hardlinks), stdlib `python3` only, and `find -type f`; enable `set -o pipefail` so `| tail` never masks failing checks (avoid `| head` or `| grep -q` under `pipefail`, which trigger `SIGPIPE`); delete old targets before writing to `/sdcard/Download/` and keep only `pack-factorio-android.txt` and current `out-factorio-android*.txt` there.
+## Termux Chat Contract
+- **Replies:** Answer pure questions directly with no command block. For actions: (1) 1-2 lines what/why; (2) ONE re-runnable block in `( ... )` with `set -euo pipefail`; (3) exact `Paste back:` or `Attach:` line. Apply all edits via commands.
+- **Fence safety:** Never put triple backticks or tildes inside a command block.
+- **Output routing:** Run commands `> 15` lines or output `> 80` lines via `./run.sh <name> -- <cmd>` (multi-line: `./run.sh <name> -- bash <<'RUNEOF'`) and say `Attach: /sdcard/Download/out-factorio-android*.txt`. Wrap shorter output (`<= 80` lines) in `--- OUTPUT START ---` / `--- OUTPUT END ---`. Verify writes inline (`wc -l`, `git diff --stat`, syntax checks).
+- **Termux limits:** Use `$TMPDIR`/`.cache/` (not `/tmp`), `ln -s` (not hardlinks), and stdlib `python3`. Avoid SIGPIPE pipes (`| head`, `| grep -q`) under `pipefail`.
+- **Major decisions:** Explain Go/No-Go, irreversible actions, or major trade-offs in plain English with a researched recommendation before acting.
 
-## Verification, Memory & CI
-- **Real execution gate:** CI green alone does not close a phase—verify third-party JNI/callback boundaries, test real archive/API fixtures, and confirm live on-device launch past `Initialised OpenGL` with zero ART/CheckJNI errors in `logcat`. Suspect wrong path/branch/regex before trusting empty searches.
-- **Benchmarks & pins:** Lock runtime/graphics defaults on sustained on-device duty cycles (FPS/UPS, frametimes, thermals, RAM), not synthetic tests alone. Pin external binaries by URL + SHA256; verify toolchains and APIs locally before pushing to GitHub Actions.
-- **Two-tier memory & caps:** Keep `AGENTS.md` <= 40 lines and `STATE.md` <= 100 lines (packed every handoff, with a compact `KNOWLEDGE.md` section index). Keep `KNOWLEDGE.md` unpacked, read on demand, updated at parent-phase boundaries by merging subphase scratchpads into one deduplicated section and replacing superseded facts (never leaving contradictory old claims), and split into `docs/*.md` past 200 lines.
+## Domain Rules
+- **Upstream first:** Reuse proven human-written upstream code, libraries, or tools verbatim; keep custom code to thin glue and never rewrite solved upstream logic or hand-roll crypto/security primitives.
+- **Patch over fork:** Keep vendored/upstream files clean; isolate edits into minimal patches or shims tied to an upstream pin and verification check.
+- **Blast-radius check:** Inspect direct callers, build scripts, and CI workflows before changing shared symbols, interfaces, paths, or dependencies.
+- **Build & runtime parity:** Confirm both build/CI and live target execution pass without silent fallback.
+- **Reversible VCS:** Work in small, scoped commits following the repo's branch model; release or merge to the stable branch only after automated checks and live target verification pass.
+- **Controlled variables:** Change one variable at a time under locked baseline conditions; log exact versions, flags, environment, and commands for reproducibility.
+- **Steady-state evidence:** Prefer realistic sustained workloads over short synthetic runs; record variance, failures, and resource/thermal limits where applicable.
