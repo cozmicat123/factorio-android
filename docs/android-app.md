@@ -2,33 +2,33 @@
 Last Verified: 2026-12-28 | Repo Pin: `48015f9`
 
 ## Scope & Entry Points
-- **Owns:** `app/build.gradle`, `app/lint.xml`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`, `app/src/main/java/io/github/cozmicat123/factorio/{LauncherActivity,GameActivity}.kt`, `core/{drivers,game,runtime,saves,system}/`, `ui/{kit,screens,stage}/`, `app/src/main/res/`, and JUnit suite `app/src/test/java/io/github/cozmicat123/factorio/{BackendPlannerTest,StorageAndSentinelTest,FakePrefs}.kt`.
-- **Does NOT own:** Native ELF loader/JNI C implementations (`docs/native-runtime.md`) or Mesa/LTW/gl_layer C/patch sources (`docs/graphics-backends.md`).
-- **Entry points:** `LauncherActivity.kt` (main launcher UI), `GameActivity.kt` (isolated `:game` process hosting `SurfaceView` + native Factorio), `core/game/GameService.kt` (Foreground Service keeping paused game alive), `core/saves/GameFilesProvider.kt` (`DocumentsProvider` SAF export).
+- **Owns:** `app/build.gradle`, `app/lint.xml`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`, `app/src/main/java/io/github/cozmicat123/factorio/{LauncherActivity,GameActivity}.kt`, `core/{drivers,game,runtime,saves,system}/`, `ui/{kit,screens,stage}/`, `app/src/main/res/`, and JUnit tests `app/src/test/java/io/github/cozmicat123/factorio/{BackendPlannerTest,StorageAndSentinelTest,FakePrefs}.kt`.
+- **Does NOT own:** Native ELF loader/JNI C code (`docs/native-runtime.md`) or Mesa/LTW/`gl_layer` C/patch sources (`docs/graphics-backends.md`).
+- **Entry points:** `LauncherActivity.kt` (launcher UI + first-start system Vulkan probe), `GameActivity.kt` (isolated `:game` process hosting `SurfaceView` + `fa-main` thread), `core/game/GameService.kt` (`:game` `specialUse` Foreground Service), `core/saves/GameFilesProvider.kt` (`DocumentsProvider` SAF export, `${applicationId}.files`).
 
 ## Execution & Data Flow
-1. `LauncherActivity.kt` initializes `Paths`, `Settings`, and `Phone`/GPU profile, runs system Vulkan probe via `DriverProbe.kt`, imports Factorio `.tar.xz` via `GameImport.kt` -> `Archives.kt` -> `xz_jni.c` into `getFilesDir()`, and lets the user pick/import drivers in `DriverDialog.kt` (`DriverCatalog.kt` + `DriverStore.kt`).
-2. Before game start, `FactorioConfig.kt` reconciles `config.ini` presets (Sprite Quality, Low-VRAM, FPS cap, UI scale) and `BackendPlanner.kt` builds the exact `plan.env` map (applying per-driver custom `NAME=value` options last via `parseExtraOptions(settings.driverOptions(driverKey))`).
-3. `GameActivity.kt` runs in `:game`, sets `plan.env` via `FactorioNative.nativeSetEnv`, clears `BootSentinel` once `FactorioLogWatch.kt` sees `Initialised OpenGL`, and tears down cleanly via `finishAndRemoveTask()` + `nativeExit` (`_exit`).
+1. `LauncherActivity.kt:75-122` ensures runtime dirs, applies one-time `Settings.applyAutoPresets()`, runs background `DriverProbe.probeSystemZink()` (`libfa_drivercheck.so zink-probe`), imports Factorio `.tar.xz` via `GameImport.kt` -> `Archives.kt` (`NativeXz` -> `xz_jni.c`) into `getFilesDir()`, and manages drivers via `DriverDialog.kt` (`DriverCatalog.kt` + `DriverStore.kt`).
+2. `GameActivity.kt:78-118` builds `BackendPlanner.DeviceProfile`, resolves `LaunchPlan` via `BackendPlanner.plan()`, writes `config.ini` + `:game` markers via `FactorioConfig.write(Settings.gameStatePrefs(this), ...)`, marks `BootSentinel`, and applies `plan.env` via `FactorioNative.nativeSetEnv()`.
+3. `GameActivity.kt:130-275` loads `mojoexec` (`preloadVulkan` + `prepareEgl`), initializes `MojoSDL` (`SDLSubsystem`) + `SurfaceViewSurfaceProvider`, starts `GameService` + `FactorioLogWatch`, spawns `fa-main` (`FactorioNative.nativeRunFactorio`), and tears down via `finishAndExit()` (`finishAndRemoveTask()` + `FactorioNative.nativeExit()`).
 
 ## Invariants & Non-Obvious Traps (`VERIFIED`)
-- **UI & Build Stack (`pin: 48015f9`):** Kotlin app shell + 4 Java runtime/JNI bridges (`FactorioNative`, `GLESConstants`, `GLESProvider`, `SurfaceViewSurfaceProvider`), JVM 17 target, `minSdk 29`, SDK 36 / build-tools 36.0.0, R8 release minification, 8 flat sharp-cornered classic Android View widgets in `ui/kit/` (zero Jetpack Compose / Material 3).
-- **No `android:isGame` / `appCategory="game"` (`pin: 48015f9`):** Enforced by `android-apk-ci.yml`; OEM game modes halve Factorio UPS.
-- **Zero-Root / Zero-FUSE Storage (`pin: 48015f9`):** Factorio binaries and atlas caches run strictly inside `getFilesDir()`. User data (`saves/`, `mods/`, `config/`, `blueprints/`, `scenarios/`) is exposed via `GameFilesProvider` (`DocumentsProvider`; zero `MANAGE_EXTERNAL_STORAGE`). Importer strips archive symlink escapes, refuses headless server archives, deduplicates `mod (1).zip`, and strips `.tmp.zip`.
-- **Surface, Input & Lifecycle (`pin: 0079cd8`):** `SurfaceViewSurfaceProvider` (`SurfaceView` only, no `TextureView`/ASR); `back -> Escape`; filter fake gamepads (require `AXIS_X/Y` or `AXIS_HAT_X/Y`); coalesce cursor redraws (~16 ms); inject large blueprints via SDL clipboard (> 20k chars avoids Gboard ANR); auto-show IME only on recent tap/key focus; Foreground Service (`specialUse`) keeps paused sessions alive; Phase 4 adds dual Gamepad + Mouse & Keys overlay with auto-hide on hardware input.
-- **ADPF & Memory Defaults:** Default `low-vram-mode=true`; activate ADPF hints only during factory ticks (off during map load, else 2x slower load; back off after 8 refusals).
-- **Queued Phase 3B Defects (do NOT edit during Phase 2B):**
-  1. `POST_NOTIFICATIONS` timing (`LauncherActivity.kt:222-233` -> first-launch `onCreate` with persisted flag).
-  2. `Preferred video driver -> Wayland/X11` guard (`FactorioConfig.kt` + `SDL_VIDEO_DRIVER=android` in `BackendPlanner.kt`).
-  3. Main Menu `540p`–`720p` UI clipping (`FactorioConfig.kt:129-132` hardcoded `1.25` scale).
-  4. `astcCache` clobbered to `false` (`DriverProbe.kt:263` + `SettingsScreen.kt:70`).
-  5. `GameService` cross-process notification Quit fallback (`AndroidManifest.xml:66`, `GameService.kt:34-38`, `GameActivity.kt:56-64`).
-  6. Cross-process `Settings.setDriverOptions()` sync `commit = true` (`Settings.kt:39`).
+- **UI & Build Stack (`app/build.gradle`, `pin: 48015f9`):** Kotlin shell + 4 Java bridges (`FactorioNative`, `GLESConstants`, `GLESProvider`, `SurfaceViewSurfaceProvider`), JVM 17, `compileSdk 36`, `minSdk 29`, `targetSdk 34`, `appcompat:1.8.0`, `core-ktx:1.13.1`, `commons-compress:1.28.0`, R8 release minification, `useLegacyPackaging = true` (both `jniLibs` and `dex`, required for `mojoexec`, `LIBGL_DRIVERS_PATH`, and Android 10+ W^X exec of `libfa_drivercheck.so`/`libfa_speedtest.so`), 8 flat sharp-cornered classic View widgets in `ui/kit/` (zero Compose/Material 3).
+- **Manifest invariants (`AndroidManifest.xml:22-31,46-82`, `pin: 48015f9`):** Intentionally omits `android:isGame` / `appCategory="game"` (OEM game modes halve UPS; note: not enforced by CI); sets `allowBackup="false"`, `allowNativeHeapPointerTagging="false"`, `hasFragileUserData="true"`; runs `GameActivity` and `GameService` in `:game`.
+- **Zero-Root / Zero-FUSE Storage (`GameFilesProvider.kt`, `Archives.kt`, `pin: 48015f9`):** Game binaries and atlas caches stay in `getFilesDir()`. `GameFilesProvider` exposes `factorio/` via SAF (hides dotfiles and root `player-data.json`, blocks path traversal, unnumbers `mod (1).zip` duplicates); no `MANAGE_EXTERNAL_STORAGE`. `Archives.kt` blocks traversal and symlink escapes (`linkTarget` canonical check).
+- **Surface, Input & Lifecycle (`GameActivity.kt`, `SurfaceViewSurfaceProvider.java`, `pin: 48015f9`):** `SurfaceView` only (no `TextureView`/ASR); `onBack` sends `KEYCODE_ESCAPE` (`GameActivity.kt:225-231`); `GameActivity.kt:158-171` bridges `SDLClipboard`; `GameActivity.kt:199-218` provides Phase 3 direct touch->mouse smoke (Phase 4 adds full Gamepad + Mouse & Keys overlay, fake-gamepad filtering, cursor coalescing, IME gating, ADPF ticks).
+- **Separate `SharedPreferences` files (`Settings.kt:122-127`, `pin: 48015f9`):** `factorio_android` stores UI/launcher settings; `factorio_game_state` isolates `:game` applied-config markers (`lightApplied`, `lowVramApplied`, `uncompressedApplied`, `lightLoadingApplied`, `noGpuMemoryApplied`, `atlasCacheMaker`) so `:main` writes never clobber them.
+- **Queued Phase 3B Defects (audited `48015f9`; do NOT edit during Phase 2B):**
+  1. `POST_NOTIFICATIONS` timing: `LauncherActivity.kt:222-233` requests permission inside `play()` right before `startActivity(GameActivity)` -> move to first-launch `onCreate` with persisted flag.
+  2. `Preferred video driver -> Wayland/X11` guard: `FactorioConfig.kt` + `SDL_VIDEO_DRIVER=android` missing from `BackendPlanner.kt:166-204`.
+  3. Main Menu `540p`–`720p` UI clipping: `FactorioConfig.kt:129-132` hardcodes `custom-proportional-ui-scale=1.25`.
+  4. `astcCache` clobbered to `false`: `DriverProbe.kt:248` (`astcCache = !hasNativeBc` in `recommend()`) applied unconditionally by `SettingsScreen.kt:70`.
+  5. `GameService` cross-process notification Quit fallback: `AndroidManifest.xml:66` (`:game`), `GameService.kt:34-39`, `GameActivity.kt:56-64`.
+  6. Cross-process `Settings.setDriverOptions()` sync: `Settings.kt:39-42` uses async `edit {}` instead of `commit = true`.
 
 ## Blast-Radius Table (Read Before Editing)
 | If You Change | Must Also Inspect / Update | Verification Command |
 | --- | --- | --- |
-| `BackendPlanner.kt` or `DriverProbe.kt` | `BackendPlannerTest.kt`, `GameActivity.kt`, `native/graphics/{drivercheck,gpu_gating}.c` | `./gradlew :app:testDebugUnitTest :app:lintDebug` + on-device Check & launch |
-| `DriverStore.kt` or `DriverDialog.kt` | `Settings.kt`, `BackendPlanner.kt`, `StorageAndSentinelTest.kt` | JUnit tests + install/check/reset/remove driver `.zip` on device |
-| `FactorioConfig.kt` or `Settings.kt` | `SettingsScreen.kt`, `GameActivity.kt` (`:game` cross-process prefs) | JUnit tests + verify `config.ini` & `factorio_android.xml` across `:game` launch |
+| `BackendPlanner.kt` or `DriverProbe.kt` | `BackendPlannerTest.kt` (9 tests), `GameActivity.kt:78-150`, `native/graphics/{drivercheck,gpu_gating}.c` | `./gradlew :app:testDebugUnitTest :app:lintDebug` + on-device Check & launch |
+| `DriverStore.kt`, `DriverCatalog.kt`, or `DriverDialog.kt` | `Settings.kt`, `BackendPlanner.kt`, `StorageAndSentinelTest.kt` (7 tests) | JUnit tests + install/check/reset/remove driver `.zip` on device |
+| `FactorioConfig.kt` or `Settings.kt` | `SettingsScreen.kt`, `GameActivity.kt:93-103`, `StorageAndSentinelTest.kt` | JUnit tests + verify `config.ini` & prefs across `:game` launch |
 | `AndroidManifest.xml` or `app/build.gradle` | `proguard-rules.pro`, `lint.xml`, `.github/workflows/android-apk-ci.yml` | `android-apk-ci.yml` (Lint + Debug/R8 Release + `zipalign -c -P 16 -v 4`) |

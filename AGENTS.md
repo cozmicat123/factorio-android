@@ -14,16 +14,17 @@
    Continue only on literal `OVERRIDE PHASE STOP`.
 3. **Subphase split:** Split mid-phase only at a clean milestone when context degrades and exact findings/`Next` are saved in `STATE.md`; stay in-chat for small fixes or active loops.
 4. **Truth priority:** Live output and primary sources outrank docs, training memory, and user hypotheses; on conflict, show proof and recommend the better option before acting. Write `UNKNOWN` and inspect instead of guessing; list real paths before treating an empty search or `ENOENT` as absence.
-5. **Memory tiers:** Reuse `VERIFIED (pin: <id>)` unless the pin changed or live output conflicts; test `HYPOTHESIS` before acting; inspect `LIVE STATE` before editing (on conflict with `VERIFIED`, follow live reality and fix the doc).
-6. **Read before write:** Never edit unseen files or state. Batch read-only inspection (target + directly coupled files/configs) into one turn, then quote `file:line` or live output before a scoped edit.
-7. **Witness gate:** Edit working files only for an explicit requirement or verified failure witness (location, trigger, failing output). On checks, run real verifiers first, leave unproven concerns as `HYPOTHESIS`, report `NO VERIFIED DEFECTS` (checks passed + paths untested) when clean, and stop after verifying witnessed fixes. Never weaken checks without approval.
-8. **Loop breaker:** Revert failed edits; after 2 consecutive failures on the same issue, stop patching, restore clean state, and re-diagnose or split chats.
-9. **No shortcuts:** Fix root causes and use or install the proper tool rather than hacky workarounds that introduce regressions or hidden trade-offs.
+5. **Memory trust:** Reuse `VERIFIED (pin: <id>)` unless the pin changed or live output conflicts; test `HYPOTHESIS` first; inspect `LIVE STATE` before editing (on conflict, follow live reality and fix the doc).
+6. **Cold docs:** Create from `~/templates/agent-kit/` on demand (`KNOWLEDGE.md` past ~100L in `STATE.md`; `SUBSYSTEM-DOC.md` -> `docs/<area>.md` per subsystem past ~180L or 2+ areas, no file cap; `HANDOFF.md` at wrap-up), organized by subsystem with in-place updates, and index them in `STATE.md`.
+7. **Read before write:** Never edit unseen files or state. Batch read-only inspection (target + directly coupled files/configs) into one turn, then quote `file:line` or live output before a scoped edit.
+8. **Witness gate:** Edit working files only for an explicit requirement or verified failure witness (location, trigger, failing output). On checks, run real verifiers first, leave unproven concerns as `HYPOTHESIS`, report `NO VERIFIED DEFECTS` (checks passed + paths untested) when clean, and stop after verifying witnessed fixes. Never weaken checks without approval.
+9. **Loop breaker:** Revert failed edits; after 2 consecutive failures on the same issue, stop patching, restore clean state, and re-diagnose or split chats.
+10. **No shortcuts:** Fix root causes and use or install the proper tool rather than hacky workarounds that introduce regressions or hidden trade-offs.
 
 ## Termux Chat Contract
 - **Replies:** Answer pure questions directly with no command block. For actions: (1) 1-2 lines what/why; (2) ONE re-runnable block in `( ... )` with `set -euo pipefail`; (3) exact `Paste back:` or `Attach:` line. Apply all edits via commands.
 - **Fence safety:** Never put triple backticks or tildes inside a command block.
-- **Output routing:** Run commands `> 15` lines or output `> 80` lines via `./run.sh <name> -- <cmd>` (multi-line: `./run.sh <name> -- bash <<'RUNEOF'`) and say `Attach: /sdcard/Download/out-factorio-android*.txt`. Wrap shorter output (`<= 80` lines) in `--- OUTPUT START ---` / `--- OUTPUT END ---`. Verify writes inline (`wc -l`, `git diff --stat`, syntax checks).
+- **Output routing:** Run commands `> 15` lines or output `> 80` lines via `./run.sh <name> -- <cmd>` (multi-line: `./run.sh <name> -- bash -euo pipefail <<'RUNEOF'`) and say `Attach: /sdcard/Download/out-factorio-android*.txt`. Wrap shorter output (`<= 80` lines) in `--- OUTPUT START ---` / `--- OUTPUT END ---`. Verify writes inline (`wc -l`, `git diff --stat`, syntax checks).
 - **Termux limits:** Use `$TMPDIR`/`.cache/` (not `/tmp`), `ln -s` (not hardlinks), and stdlib `python3`. Avoid SIGPIPE pipes (`| head`, `| grep -q`) under `pipefail`.
 - **Major decisions:** Explain Go/No-Go, irreversible actions, or major trade-offs in plain English with a researched recommendation before acting.
 

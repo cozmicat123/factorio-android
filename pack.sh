@@ -79,19 +79,19 @@ if [ -n "${MODE}" ]; then
 fi
 
 AGENTS_WORDS="$(wc -w < "${ROOT}/AGENTS.md" | tr -d ' ')"
-if [ "${AGENTS_WORDS}" -gt 700 ]; then
-  echo "WARN: AGENTS.md is ${AGENTS_WORDS} words (target <= 700W); prune before next phase." >&2
+if [ "${AGENTS_WORDS}" -gt 750 ]; then
+  echo "WARN: AGENTS.md is ${AGENTS_WORDS} words (target <= 750W); prune before next phase." >&2
 fi
 
 STATE_LINES="$(wc -l < "${ROOT}/STATE.md" | tr -d ' ')"
 if [ "${STATE_LINES}" -gt 100 ]; then
-  echo "WARN: STATE.md is ${STATE_LINES} lines (target <= 80-100); compact before next phase." >&2
+  echo "WARN: STATE.md is ${STATE_LINES} lines (target <= 80-100); compact or move pinned specs to KNOWLEDGE.md." >&2
 fi
 
 if [ -f "${ROOT}/KNOWLEDGE.md" ]; then
   KNOWLEDGE_LINES="$(wc -l < "${ROOT}/KNOWLEDGE.md" | tr -d ' ')"
   if [ "${KNOWLEDGE_LINES}" -gt 200 ]; then
-    echo "WARN: KNOWLEDGE.md is ${KNOWLEDGE_LINES} lines (target <= 200); split deep areas into docs/*.md." >&2
+    echo "WARN: KNOWLEDGE.md is ${KNOWLEDGE_LINES} lines (target <= 200); split subsystems into docs/<area>.md from ~/templates/agent-kit/SUBSYSTEM-DOC.md." >&2
   fi
 fi
 
