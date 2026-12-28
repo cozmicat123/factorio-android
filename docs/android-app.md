@@ -1,5 +1,5 @@
 # Subsystem: Android App Shell (Launcher, Game Process, Drivers & Storage)
-Last Verified: 2026-12-28 | Repo Pin: `48015f9`
+Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
 
 ## Scope & Entry Points
 - **Owns:** `app/build.gradle`, `app/lint.xml`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`, `app/src/main/java/io/github/cozmicat123/factorio/{LauncherActivity,GameActivity}.kt`, `core/{drivers,game,runtime,saves,system}/`, `ui/{kit,screens,stage}/`, `app/src/main/res/`, and JUnit tests `app/src/test/java/io/github/cozmicat123/factorio/{BackendPlannerTest,StorageAndSentinelTest,FakePrefs}.kt`.
@@ -17,18 +17,18 @@ Last Verified: 2026-12-28 | Repo Pin: `48015f9`
 - **Zero-Root / Zero-FUSE Storage (`GameFilesProvider.kt`, `Archives.kt`, `pin: 48015f9`):** Game binaries and atlas caches stay in `getFilesDir()`. `GameFilesProvider` exposes `factorio/` via SAF (hides dotfiles and root `player-data.json`, blocks path traversal, unnumbers `mod (1).zip` duplicates); no `MANAGE_EXTERNAL_STORAGE`. `Archives.kt` blocks traversal and symlink escapes (`linkTarget` canonical check).
 - **Surface, Input & Lifecycle (`GameActivity.kt`, `SurfaceViewSurfaceProvider.java`, `pin: 48015f9`):** `SurfaceView` only (no `TextureView`/ASR); `onBack` sends `KEYCODE_ESCAPE` (`GameActivity.kt:225-231`); `GameActivity.kt:158-171` bridges `SDLClipboard`; `GameActivity.kt:199-218` provides Phase 3 direct touch->mouse smoke (Phase 4 adds full Gamepad + Mouse & Keys overlay, fake-gamepad filtering, cursor coalescing, IME gating, ADPF ticks).
 - **Separate `SharedPreferences` files (`Settings.kt:122-127`, `pin: 48015f9`):** `factorio_android` stores UI/launcher settings; `factorio_game_state` isolates `:game` applied-config markers (`lightApplied`, `lowVramApplied`, `uncompressedApplied`, `lightLoadingApplied`, `noGpuMemoryApplied`, `atlasCacheMaker`) so `:main` writes never clobber them.
-- **Queued Phase 3B Defects (audited `48015f9`; do NOT edit during Phase 2B):**
+- **Queued Phase 3B Defects (audited `0fe4a1c`; do NOT edit during Phase 2B):**
   1. `POST_NOTIFICATIONS` timing: `LauncherActivity.kt:222-233` requests permission inside `play()` right before `startActivity(GameActivity)` -> move to first-launch `onCreate` with persisted flag.
-  2. `Preferred video driver -> Wayland/X11` guard: `FactorioConfig.kt` + `SDL_VIDEO_DRIVER=android` missing from `BackendPlanner.kt:166-204`.
+  2. `Preferred video driver -> Wayland/X11` guard: `FactorioConfig.kt` + `SDL_VIDEO_DRIVER=android` missing from `BackendPlanner.kt:210-203`.
   3. Main Menu `540p`–`720p` UI clipping: `FactorioConfig.kt:129-132` hardcodes `custom-proportional-ui-scale=1.25`.
-  4. `astcCache` clobbered to `false`: `DriverProbe.kt:248` (`astcCache = !hasNativeBc` in `recommend()`) applied unconditionally by `SettingsScreen.kt:70`.
+  4. `astcCache` clobbered to `false`: `DriverProbe.kt:278` (`astcCache = !hasNativeBc` in `recommend()`) applied unconditionally by `SettingsScreen.kt:70`.
   5. `GameService` cross-process notification Quit fallback: `AndroidManifest.xml:66` (`:game`), `GameService.kt:34-39`, `GameActivity.kt:56-64`.
   6. Cross-process `Settings.setDriverOptions()` sync: `Settings.kt:39-42` uses async `edit {}` instead of `commit = true`.
 
 ## Blast-Radius Table (Read Before Editing)
 | If You Change | Must Also Inspect / Update | Verification Command |
 | --- | --- | --- |
-| `BackendPlanner.kt` or `DriverProbe.kt` | `BackendPlannerTest.kt` (9 tests), `GameActivity.kt:78-150`, `native/graphics/{drivercheck,gpu_gating}.c` | `./gradlew :app:testDebugUnitTest :app:lintDebug` + on-device Check & launch |
+| `BackendPlanner.kt` or `DriverProbe.kt` | `BackendPlannerTest.kt` (11 tests), `GameActivity.kt:78-150`, `native/graphics/{drivercheck,gpu_gating}.c` | `./gradlew :app:testDebugUnitTest :app:lintDebug` + on-device Check & launch |
 | `DriverStore.kt`, `DriverCatalog.kt`, or `DriverDialog.kt` | `Settings.kt`, `BackendPlanner.kt`, `StorageAndSentinelTest.kt` (7 tests) | JUnit tests + install/check/reset/remove driver `.zip` on device |
 | `FactorioConfig.kt` or `Settings.kt` | `SettingsScreen.kt`, `GameActivity.kt:93-103`, `StorageAndSentinelTest.kt` | JUnit tests + verify `config.ini` & prefs across `:game` launch |
 | `AndroidManifest.xml` or `app/build.gradle` | `proguard-rules.pro`, `lint.xml`, `.github/workflows/android-apk-ci.yml` | `android-apk-ci.yml` (Lint + Debug/R8 Release + `zipalign -c -P 16 -v 4`) |
