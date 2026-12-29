@@ -38,6 +38,8 @@ Last Verified: 2026-12-29 | Repo Pin: `f69dcfe`
   - [x] `Http.kt` & `Util.kt`: Removed dead `Http.post()` and dead `JSONArray.strings()`.
   - [x] `FactorioNative.java` & `factorio_jni.c`: Dropped unused duplicate `nativeUnwrapAngleName` JNI wrapper (`Gpu.kt:28-36` owns pure-Kotlin ANGLE unwrapping).
   - [ ] `DriverProbe.kt:159-160`: Recalibrate `SPEED_GAME_SHARE = 0.28` / `SPEED_ENOUGH = 0.5` against live OP12 + Mali-G57 (`LXX507`) FPS during Phase 2B hardware verification.
+  - [x] `DriverProbe.parseRenderer` & `GL_CUSTOM` `.zip` import: Verified live on OP12 `f69dcfe` APK (3 Turnip zips, `kgsl`, `ltw`, `zink-system` gated, `mobileglues-glcustom.zip` imported & probed cleanly).
 - **Phase 3B (`feat/phase3b-mojo-ui` — full UI replacement):**
+  - Add GPU-detected external driver catalog options (`Panfrost` for Mali once fixed, `RadeonSI` for Xclipse; no `MobileGlues`) and an optional Vulkan-1.1+-gated `ANGLE` control (system toggle if present, external download button if absent, feeding `GLESProvider` under `LTW`).
   - Delete all 16 Pocket Foundry UI files under `app/src/main/java/io/github/cozmicat123/factorio/ui/` (`ui/kit/*`, `ui/stage/*`, `ui/screens/*` + `res/font/titillium_web_*.ttf`) and build a clean MojoLauncher-aligned Android UI.
   - Land the 5 remaining queued app-shell fixes above, and either wire or prune dead `Saves.kt:36-129` & `GameFilesProvider.kt:155-169` (`unnumberMods`).
