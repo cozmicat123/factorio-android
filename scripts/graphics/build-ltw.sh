@@ -22,6 +22,17 @@ if [ ! -f .fa_patches_applied ]; then
     touch .fa_patches_applied
 fi
 
+# JimVulkan/mesa-unified-drivers MIT-licensed BC4/BC5 -> EAC_R11/EAC_RG11 LUT (bc_copies.c)
+EAC_LUT_REF="a5010bb447ae34e697cb917c2d387272063e9fd8"
+EAC_LUT_URL="https://raw.githubusercontent.com/JimVulkan/mesa-unified-drivers/${EAC_LUT_REF}/src/amd/vulkan/meta/eac_lut.h"
+EAC_LUT_SHA256="dfc6db622363034cf3e1f6f0455f5a31f834c321f66932a6276189cb4be41bf0"
+EAC_LUT_DST="$LTW_SRC/ltw/src/main/tinywrapper/eac_lut.h"
+if [ ! -f "$EAC_LUT_DST" ] || ! printf '%s  %s\n' "$EAC_LUT_SHA256" "$EAC_LUT_DST" | sha256sum -c - >/dev/null 2>&1; then
+    echo "Fetching pinned eac_lut.h (JimVulkan/mesa-unified-drivers@${EAC_LUT_REF:0:12}, MIT)"
+    curl -fsSL --retry 4 --retry-delay 3 -o "$EAC_LUT_DST" "$EAC_LUT_URL"
+    printf '%s  %s\n' "$EAC_LUT_SHA256" "$EAC_LUT_DST" | sha256sum -c -
+fi
+
 CCACHE_ARGS=()
 if command -v ccache >/dev/null 2>&1; then
     CCACHE_ARGS=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
