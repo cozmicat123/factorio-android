@@ -3,7 +3,7 @@
 # Reuse VERIFIED (pin: <id>) entries unless the pin changed or live output conflicts.
 # Organize by current state/subsystem (never append chronological phase logs); replace superseded facts in place when pinned facts, boundaries, build steps, or paths change.
 
-Last Verified: 2026-12-28 | Head/Pin: `0fe4a1c`
+Last Verified: 2026-12-29 | Head/Pin: `0fe4a1c`
 
 ## 1. Global Ground Truth (`VERIFIED`)
 - **Target / Environment (`pin: 48015f9`):** Public target is unrooted Android `arm64-v8a` (`minSdk 29`, `targetSdk 34`, `compileSdk 36`; Adreno, Mali, PowerVR, Xclipse) with zero `proot`/VM/X11/`libhybris` and zero telemetry. Dev machine: OnePlus 12 (`CPH2573`), Android 17 (`SDK 37`), kernel `6.1.177`, unrooted (`u:r:untrusted_app_27`), `/dev/kgsl-3d0` `crw-rw-rw-`, `/system/bin/linker64`, Termux tools (`gh`, `git`, `curl`, `python3`, `readelf`, `patchelf`, `objdump`, `nm`, `tar`, `xz`, `unzip`, `clang`, `cmake`, `ninja`; `file`/`shellcheck` absent locally, run in CI), zero-daemon `wadb` v2 (`MANAGE_DEBUGGING` is `signature|privileged` on SDK 37).
@@ -41,3 +41,4 @@ Last Verified: 2026-12-28 | Head/Pin: `0fe4a1c`
   - **OP12 (`pin: 51e202d`, 2026-12-23):** Clean exit 0 on `freedreno-kgsl` (`0.8 ms/f` @ `2376x1080`), `ltw-native` (`0.7 ms/f`), `zink-custom` (`Banners-AIO 1223-r2`, `0.9 ms/f`). Chunked offscreen KGSL `fa-speedtest` improved `1.78` -> `0.48 ms/f`.
   - **Mali-G57 `LXX507` (`pin: 48015f9` / `144d20273910fbd5`, 2026-12-25 to 2026-12-28):** `ltw-native` (`glLayer=true`, `astc=true`) clean exit 0; `zink-custom` + `JimVulkan PanVK g57fix4` (`144d20273910fbd5`) renders `22–38.5 FPS` with zero stripes and `TOTAL_MALI_FAULTS=0` in `dmesg`.
 - **Upstream Microbenchmarks (`VERIFIED`):** Turnip `Banners-AIO v27.0.0` (`3ce7068f30`) is `2.28x` faster in `vkCmdBindPipeline` than Mojo built-in Mesa `26.3.1` Turnip (`tp_ubwc_flag_hint` is A740/OneUI-only, OFF on A750). `AAudio` normal mode (`SDL_ANDROID_LOW_LATENCY_AUDIO=0`, `2048` frames) uses `29 ms/s` vs `119 ms/s` CPU in low-latency mode. `android:isGame` throttles Factorio sim `29.7` -> `16.8 UPS`.
+- **Allocator A/B (`mimalloc` v3.7.2 vs Bionic `scudo`, OP12 headless `2.1.25`, 2026-12-29, `VERIFIED`):** 4 interleaved rounds/save, identical checksum `2955447631`: `headless-smoke.zip` (5000 ticks) `mimalloc` `0.289 ms/t` / `2.008s` / `258.4 MiB` RSS vs `scudo` `0.345 ms/t` / `2.418s` / `275.2 MiB` (`-16.2%` ms/t, `-16.8 MiB`); `smoke.zip` (2000 ticks) `mimalloc` `0.291 ms/t` / `1.139s` / `261.4 MiB` vs `scudo` `0.324 ms/t` / `1.367s` / `268.2 MiB` (`-10.2%` ms/t, `-6.8 MiB`); `--create` tied (`1.684s` vs `1.636s`). Binary size `427 KB` vs `46 KB`; CMake currently leaves `MI_STATS=ON`/`MI_PROFILE=ON` (disable in Phase 2B).

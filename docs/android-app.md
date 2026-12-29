@@ -1,5 +1,5 @@
 # Subsystem: Android App Shell (Launcher, Game Process, Drivers & Storage)
-Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
+Last Verified: 2026-12-29 | Repo Pin: `0fe4a1c`
 
 ## Scope & Entry Points
 - **Owns:** `app/build.gradle`, `app/lint.xml`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`, `app/src/main/java/io/github/cozmicat123/factorio/{LauncherActivity,GameActivity}.kt`, `core/{drivers,game,runtime,saves,system}/`, `ui/{kit,screens,stage}/`, `app/src/main/res/`, and JUnit tests `app/src/test/java/io/github/cozmicat123/factorio/{BackendPlannerTest,StorageAndSentinelTest,FakePrefs}.kt`.
@@ -32,3 +32,14 @@ Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
 | `DriverStore.kt`, `DriverCatalog.kt`, or `DriverDialog.kt` | `Settings.kt`, `BackendPlanner.kt`, `StorageAndSentinelTest.kt` (7 tests) | JUnit tests + install/check/reset/remove driver `.zip` on device |
 | `FactorioConfig.kt` or `Settings.kt` | `SettingsScreen.kt`, `GameActivity.kt:93-103`, `StorageAndSentinelTest.kt` | JUnit tests + verify `config.ini` & prefs across `:game` launch |
 | `AndroidManifest.xml` or `app/build.gradle` | `proguard-rules.pro`, `lint.xml`, `.github/workflows/android-apk-ci.yml` | `android-apk-ci.yml` (Lint + Debug/R8 Release + `zipalign -c -P 16 -v 4`) |
+
+## 2026-12-29 Full Audit Ledger (Phase 2B vs. Phase 3B Split)
+- **Phase 2B (`audit/phase2b-hardening`, `core/` only):**
+  1. `Settings.kt:39-49,57,82,152-171`: Use `edit(commit = true)` on cross-process preferences read by `:game` (`GameActivity.kt:48,90-91`).
+  2. `Http.kt:21-24`: Remove dead `Http.post()` (Pocket Foundry telemetry/report leftover, zero callers).
+  3. `Util.kt:47`: Remove dead `JSONArray.strings()`.
+  4. `Gpu.kt:28-36` & `factorio_jni.c:183`: Deduplicate ANGLE unwrapping (call `FactorioNative.nativeUnwrapAngleName` or drop unused JNI wrapper).
+  5. `DriverProbe.kt:159-160`: Recalibrate `SPEED_GAME_SHARE = 0.28` / `SPEED_ENOUGH = 0.5` against live OP12 + Mali-G57 (`LXX507`) FPS (originally tuned on Pocket Foundry X11+libhybris).
+- **Phase 3B (`feat/phase3b-mojo-ui` — full UI replacement):**
+  - Delete all 16 Pocket Foundry UI files under `app/src/main/java/io/github/cozmicat123/factorio/ui/` (`ui/kit/*`, `ui/stage/*`, `ui/screens/*` + `res/font/titillium_web_*.ttf`) and build a clean MojoLauncher-aligned Android UI.
+  - Land the 5 remaining queued app-shell fixes above (`POST_NOTIFICATIONS`, `SDL_VIDEO_DRIVER=android`, 540p–720p UI scale, `DriverProbe.kt:278` `astcCache` clobber, `GameService` Quit fallback), and either wire or prune dead `Saves.kt:36-129` & `GameFilesProvider.kt:155-169` (`unnumberMods`).

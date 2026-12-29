@@ -1,5 +1,5 @@
 # Subsystem: Native Runtime (ELF Loader, Bionic ABI Shim, SDL3 Bridge & JNI)
-Last Verified: 2026-12-28 | Repo Pin: `48015f9`
+Last Verified: 2026-12-29 | Repo Pin: `0fe4a1c`
 
 ## Scope & Entry Points
 - **Owns:** `CMakeLists.txt`, `native/core/{elf_loader,abi_overrides,alloc_mimalloc,tls_aarch64,log,entry_cli}.c`, `native/core/{loader.h,tls_slow.S}`, `native/sdl_bridge/sdl3_bridge.c`, `native/app_jni/{factorio_jni,xz_jni}.c`, `native/app_jni/factorio_app.map`, `native/tests/{mock_sdl3,test_sdl3_bridge}.c`, and submodules `third_party/{BionicExtras,mimalloc,MojoSDL,mojoexec}` (+ `FetchContent` `xz 5.8.5`).
@@ -44,3 +44,9 @@ Last Verified: 2026-12-28 | Repo Pin: `48015f9`
 | `MojoLauncher/mojoexec@52e770a6` | `third_party/mojoexec` | Verbatim submodule (`-include stdbool.h` via `CMakeLists.txt:53`) |
 | `MojoLauncher/MojoSDL@4c885be2` (`SDL 3.5.0`) | `third_party/MojoSDL` | Verbatim submodule (obsolete AAudio patches dropped in `afb4032`); bridged by `native/sdl_bridge/sdl3_bridge.c` |
 | `tukaani-project/xz@v5.8.5` (`sha256:7393bd41...`) | `CMakeLists.txt:212-223` (`FetchContent`) | Static `liblzma` wrapped by adapted `native/app_jni/xz_jni.c` (from `pocket-foundry@7bb35b37`) |
+
+## 2026-12-29 Phase 0/1 Audit Verdict (`VERIFIED`)
+- **Result:** `NO VERIFIED DEFECTS` across `native/core/`, `native/sdl_bridge/`, and `native/app_jni/` (zero Pocket Foundry code in loader/SDL3 bridge; `xz_jni.c` rewritten with `lzma_stream_decoder_mt` + safe JNI bounce buffers). No Phase 0/1 correctness revisit required.
+- **Verified `mimalloc` retention:** Interleaved OP12 A/B benchmark confirmed `mimalloc` v3.7.2 beats Bionic `scudo` by `10.2–16.2%` ms/tick and `6.8–16.8 MiB` lower peak RSS with identical Factorio checksums (`2955447631`).
+- **Minor Phase 2B CMake optimization:** Add `set(MI_STATS OFF CACHE BOOL "" FORCE)` and `set(MI_PROFILE OFF CACHE BOOL "" FORCE)` in `CMakeLists.txt:37-45` (currently default `ON` in Release).
+- **Non-critical observations (no edit required):** `abi_overrides.c:320` copies `a->ai_flags` from Bionic output; `elf_loader.c:320-325` records only the last `PF_X` `PT_LOAD` (Factorio has 1); `abi_overrides.c:560` (`s_libc_start_main`) is unreachable while `fa_elf_run` calls `main` directly.

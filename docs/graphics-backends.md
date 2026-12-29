@@ -1,5 +1,5 @@
 # Subsystem: Graphics Backends (Mesa, LTW, GL Layer, Probes & Gating)
-Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
+Last Verified: 2026-12-29 | Repo Pin: `0fe4a1c`
 
 ## Scope & Entry Points
 - **Owns:** `native/gl_layer/{gl_layer.c,gl_layer.map,gpu-memory.h,low-astc-encode.cpp,low-astc.h,low-codec.h,low-shader.h}`, `native/graphics/{drivercheck.c,speedtest.c,gpu_gating.c,gpu_gating.h,fa_crash.h,fa_egl_host.h}`, `native/tests/{mock_gl,test_gl_layer,test_gpu_gating}.c`, `patches/mesa/*` (6), `patches/ltw/*` (8), `scripts/graphics/{build-mesa.sh,build-ltw.sh,mesa-android.crossfile}`, `third_party/astc-encoder` (`5.7.1`).
@@ -58,3 +58,27 @@ Last Verified: 2026-12-28 | Repo Pin: `0fe4a1c`
 | `MojoLauncher/LTW@ec0e899247` | Built in CI via `scripts/graphics/build-ltw.sh` | 8 patches in `patches/ltw/` (7 from `JulioFerrero/pocket-foundry-drivers`, 1 Mali timer-query fix) |
 | `ARM-software/astc-encoder@0affb51a` (`5.7.1`) | `third_party/astc-encoder` | Verbatim submodule (`ASTCENC_NEON=1`, no SVE/dotprod, `CMakeLists.txt:107-136`) |
 | `JulioFerrero/pocket-foundry@7bb35b37` (`pocketfoundry-low.c`, `drivercheck`, `speedtest`, `crash.h`) | `native/gl_layer/`, `native/graphics/` | Adapted to Android EGL + `mojoexec`, `gl_layer.map`, `FactorioAndA4`, chunked `speedtest.c` fences, host ASan/UBSan tests |
+
+## 2026-12-29 Full Audit Ledger — `audit/phase2b-hardening` Checklist (`VERIFIED`)
+### Primary-Source Proofs (Keep Mechanisms)
+- `patches/ltw/ltw-vector-comparisons.patch`: Verified against `LTW/.../compiler/ir_expression_operation.h:152-155` (`less, gequal, equal, nequal`) & `ir_print_glsl_visitor.cpp:1363-1364`.
+- `patches/ltw/ltw-index-trees-only-for-outputs.patch`: Verified parameter order in `ir_optimization.h:62-64` (`lower_input, lower_output, lower_temp, lower_uniform`).
+- `native/gl_layer/low-astc-encode.cpp:52`: Verified real `astcenc 5.7.1` bug in `third_party/astc-encoder/Source/astcenc_entry.cpp:768-777,821-824` (child context re-runs `pow(0.1f, tune_db_limit * 0.1f) * 65535^2` on parent's already-converted squared error `429483.62`, underflowing float32 to `0.0f`).
+- `GL_TEXTURE_LOD_BIAS_QCOM = 0x8C96`: Verified Khronos `GLES2/gl2ext.h` enum; `freedreno_common.h:169-174` (`fd_ticks_to_ns` uses constant `19.2 MHz`, not `max_freq`) & `freedreno_device.c:210-211` (`submit_queue` properly destroyed).
+
+### Verified Bugs & Hardening Items (Fix on `audit/phase2b-hardening`)
+1. `patches/mesa/03-freedreno-kgsl-kmd.patch:385-389,486-494` (`kgsl_bo.c`): Check `if (!bo)` BEFORE `to_kgsl_bo(bo)->bo_type` (free `req.id` on failure in `kgsl_bo_new`; null-check `fd_bo_from_handle` in `kgsl_bo_from_dmabuf`).
+2. `patches/mesa/04-freedreno-kgsl-android-egl.patch:248`: Drop dead `bool ret = true;` hunk in `src/loader/loader.c:308`.
+3. `patches/ltw/ltw-discard-new-storage.patch:50-105`: Replace unbounded dense `orphaned[buffer]` array (`while (room <= buffer) room *= 2`) with hash table/set keyed safely per context, and hook `glDeleteBuffers` to clear freed IDs.
+4. `patches/ltw/ltw-sampler-lod-bias.patch:33,72-78`: Null-check `params` in `glSamplerParameterfv`/`iv` before dereferencing `*params`; use token-bounded extension check instead of raw `strstr`.
+5. `patches/ltw/ltw-bc-read-back.patch:395-404,544`: Separate/reject signed RGTC (`0x8DBC`/`0x8DBE`) from unsigned `bc4()`/`GL_R8`/`GL_RG8`; avoid draining unrelated GL errors in `bc_tex_image_2d`; evaluate avoiding UFS shadow writes on native-BC GPUs when fast-start cache is off.
+6. `native/gl_layer/gl_layer.c`:
+   - Remove dead GPU-memory counter (~450+ L: `FA_GL_LAYER_GPU_MEMORY`, `write_memory` 1 Hz detached thread, `mg_texture_bytes`, 35+ `count_*` hooks, and unused `gpu-memory.h` sizing tables — keep only `MAX_LEVELS`, `level_size()`, `texture_target()`).
+   - Gate `before_draw()` in `DRAWS` macro (`gl_layer.c:3314-3320`) behind `if (halving)` (removes per-draw global mutex in ASTC-only mode).
+   - Replace unbounded `grow()` direct-index arrays (`gl_layer.c:244-253`) with bounded hash tables.
+   - Fix `at_most_33()` (`gl_layer.c:3408-3425`) when `MAJOR>=4` is passed without `MINOR` (currently requests `3.0` instead of `3.3`).
+   - Rename `HALF_PREFIX "pocketfoundry_half_"` (`low-shader.h:5`, `mock_gl.c:250`, `test_gl_layer.c:96,322`).
+   - Enable `FA_STRICT_C_FLAGS` (`CMakeLists.txt:145-147`) and CI `clang-tidy` (`.github/workflows/native-ci.yml:180`) on `native/gl_layer/*.c`.
+7. `native/graphics/fa_crash.h:40,152,211-240`: Replace non-async-signal-safe `vsnprintf()` and `dladdr()` in fatal signal handler with async-signal-safe hex/string formatter + `/proc/self/maps` only.
+8. `native/graphics/gpu_gating.{c,h}` & `CMakeLists.txt:186`: Prune 5 unused exports (`fa_backend_name`, `fa_backend_check`, `fa_graphics_sanitize_config`, `fa_graphics_needs_gl_layer`, `fa_drivercheck_parse_log`) and unused `factorio_gpu_gating` link on `fa-speedtest` (update `test_gpu_gating.c` to match).
+9. Remove `.cache/p2b-panvk-26.3.1/` (`zenithblue` PanVK); smoke-test external Bionic `MobileGlues` via `GL_CUSTOM` on hardware.
