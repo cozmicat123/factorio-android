@@ -2,11 +2,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define HALF_PREFIX "pocketfoundry_half_"
+#define HALF_PREFIX "fa_half_"
 #define SAMPLER_2D "sampler2D"
 #define TEXTURE_SIZE "textureSize"
 #define TEXEL_FETCH "texelFetch"
-#define LENGTH(word) (sizeof word - 1)
+#define LENGTH(word) (sizeof(word) - 1)
 
 struct names {
     int count;
@@ -62,7 +62,7 @@ struct text {
 
 static void text_add(struct text* t, const char* s, size_t length) {
     if (t->failed) return;
-    if (t->length + length + 1 > t->room) {
+    if (!t->s || t->length + length + 1 > t->room) {
         const size_t room = (t->length + length + 1) * 2;
         char* grown = realloc(t->s, room);
         if (!grown) {

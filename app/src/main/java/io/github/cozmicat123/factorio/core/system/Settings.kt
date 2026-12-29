@@ -36,7 +36,7 @@ class Settings(private val prefs: SharedPreferences) {
     fun driverOptions(driverKey: String): String =
         prefs.getString("drv_opts_$driverKey", "").orEmpty()
 
-    fun setDriverOptions(driverKey: String, value: String) = prefs.edit {
+    fun setDriverOptions(driverKey: String, value: String) = prefs.edit(commit = true) {
         val clean = value.trim()
         if (clean.isEmpty()) remove("drv_opts_$driverKey") else putString("drv_opts_$driverKey", clean)
     }
@@ -44,7 +44,7 @@ class Settings(private val prefs: SharedPreferences) {
     fun driverCheckJson(driverKey: String): JSONObject? =
         jsonOrNull(prefs.getString("drv_check_$driverKey", null))
 
-    fun setDriverCheckJson(driverKey: String, json: JSONObject?) = prefs.edit {
+    fun setDriverCheckJson(driverKey: String, json: JSONObject?) = prefs.edit(commit = true) {
         if (json == null) remove("drv_check_$driverKey") else putString("drv_check_$driverKey", json.toString())
     }
 
@@ -54,7 +54,7 @@ class Settings(private val prefs: SharedPreferences) {
         hasNativeBc: Boolean,
         defaultBackend: BackendChoice,
         onlyUnset: Boolean,
-    ) = prefs.edit {
+    ) = prefs.edit(commit = true) {
         fun putBool(key: String, value: Boolean) {
             if (!onlyUnset || !prefs.contains(key)) putBoolean(key, value)
         }
@@ -79,7 +79,7 @@ class Settings(private val prefs: SharedPreferences) {
         putBoolean(DEFAULTS_APPLIED, true)
     }
 
-    fun resetGraphicsSafeMode() = prefs.edit {
+    fun resetGraphicsSafeMode() = prefs.edit(commit = true) {
         putString(BACKEND, BackendChoice.LTW_NATIVE.id)
         putString(CUSTOM_DRIVER_ID, "")
         putBoolean(FREEDRENO_SYSMEM, false)
@@ -151,21 +151,21 @@ class Settings(private val prefs: SharedPreferences) {
 
 private fun SharedPreferences.bool(key: String, default: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
     override fun getValue(thisRef: Any?, property: KProperty<*>) = getBoolean(key, default)
-    override fun setValue(thisRef: Any?, property: KProperty<*>, value: Boolean) = edit { putBoolean(key, value) }
+    override fun setValue(thisRef: Any?, property: KProperty<*>, value: Boolean) = edit(commit = true) { putBoolean(key, value) }
 }
 
 private fun SharedPreferences.int(key: String, default: Int) = object : ReadWriteProperty<Any?, Int> {
     override fun getValue(thisRef: Any?, property: KProperty<*>) = getInt(key, default)
-    override fun setValue(thisRef: Any?, property: KProperty<*>, value: Int) = edit { putInt(key, value) }
+    override fun setValue(thisRef: Any?, property: KProperty<*>, value: Int) = edit(commit = true) { putInt(key, value) }
 }
 
 private fun SharedPreferences.string(key: String, default: String) = object : ReadWriteProperty<Any?, String> {
     override fun getValue(thisRef: Any?, property: KProperty<*>) = getString(key, default) ?: default
-    override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) = edit { putString(key, value) }
+    override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) = edit(commit = true) { putString(key, value) }
 }
 
 private inline fun <reified E> SharedPreferences.choice(key: String, default: E) where E : Enum<E>, E : Settings.Stored =
     object : ReadWriteProperty<Any?, E> {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = Settings.choiceOf(getString(key, null), default)
-        override fun setValue(thisRef: Any?, property: KProperty<*>, value: E) = edit { putString(key, value.id) }
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: E) = edit(commit = true) { putString(key, value.id) }
     }

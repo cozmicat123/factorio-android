@@ -199,7 +199,7 @@ new file mode 100644
 index 000000000000..d42400207ad8
 --- /dev/null
 +++ b/src/freedreno/drm/kgsl/kgsl_bo.c
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,302 @@
 +#include "kgsl_priv.h"
 +#include "util/os_file.h"
 +#include "util/os_mman.h"
@@ -383,6 +383,12 @@ index 000000000000..d42400207ad8
 +    }
 +
 +    bo = fd_bo_from_handle(dev, req.id, 0);
++    if (!bo) {
++        struct kgsl_gpumem_free_id free_req = { .id = req.id };
++        kgsl_pipe_safe_ioctl(dev->fd, IOCTL_KGSL_GPUMEM_FREE_ID, &free_req);
++        ERROR_MSG("Failed to wrap imported dma-buf handle");
++        return NULL;
++    }
 +
 +    struct kgsl_bo *kgsl_bo = to_kgsl_bo(bo);
 +    kgsl_bo->bo_type = KGSL_BO_IMPORT;
@@ -484,14 +490,15 @@ index 000000000000..d42400207ad8
 +    }
 +
 +    bo = kgsl_bo_from_handle(dev, size, req.id);
-+
-+    struct kgsl_bo *kgsl_bo = to_kgsl_bo(bo);
-+    kgsl_bo->bo_type = KGSL_BO_NATIVE;
-+
 +    if (!bo) {
++        struct kgsl_gpumem_free_id free_req = { .id = req.id };
++        kgsl_pipe_safe_ioctl(dev->fd, IOCTL_KGSL_GPUMEM_FREE_ID, &free_req);
 +        ERROR_MSG("Failed to allocate buffer object");
 +        return NULL;
 +    }
++
++    struct kgsl_bo *kgsl_bo = to_kgsl_bo(bo);
++    kgsl_bo->bo_type = KGSL_BO_NATIVE;
 +
 +    return bo;
 +}

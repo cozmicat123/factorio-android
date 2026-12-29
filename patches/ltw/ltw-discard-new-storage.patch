@@ -8,10 +8,10 @@ buffer instead (GL_MAP_INVALIDATE_BUFFER_BIT), which the driver answers with fre
 MobileGlues has the same fix (mobileglues-discard-new-storage.patch).
 
 diff --git a/ltw/src/main/tinywrapper/es3_overrides.h b/ltw/src/main/tinywrapper/es3_overrides.h
-index af3854c..4090eb6 100644
+index af3854c..be7deea 100644
 --- a/ltw/src/main/tinywrapper/es3_overrides.h
 +++ b/ltw/src/main/tinywrapper/es3_overrides.h
-@@ -42,6 +42,11 @@ void glCompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint
+@@ -42,6 +42,12 @@ void glCompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint
  void glGetCompressedTexImage(GLenum target, GLint level, void *img);
  void glGetCompressedTexImageARB(GLenum target, GLint level, void *img);
  
@@ -19,19 +19,21 @@ index af3854c..4090eb6 100644
 +void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data);
 +void glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintptr readOffset, GLintptr writeOffset,
 +                         GLsizeiptr size);
++void glDeleteBuffers(GLsizei n, const GLuint *buffers);
 +
  GLESOVERRIDE(glClearDepth)
  GLESOVERRIDE(glMapBuffer)
  GLESOVERRIDE(glGetTexLevelParameteriv)
-@@ -158,3 +163,6 @@ GLESOVERRIDE(glCompressedTexImage2D)
+@@ -158,3 +164,7 @@ GLESOVERRIDE(glCompressedTexImage2D)
  GLESOVERRIDE(glCompressedTexSubImage2D)
  GLESOVERRIDE(glGetCompressedTexImage)
  GLESOVERRIDE(glGetCompressedTexImageARB)
 +GLESOVERRIDE(glBufferData)
 +GLESOVERRIDE(glBufferSubData)
 +GLESOVERRIDE(glCopyBufferSubData)
++GLESOVERRIDE(glDeleteBuffers)
 diff --git a/ltw/src/main/tinywrapper/main.c b/ltw/src/main/tinywrapper/main.c
-index 6fa233e..c7ee24d 100644
+index 6fa233e..d3e091d 100644
 --- a/ltw/src/main/tinywrapper/main.c
 +++ b/ltw/src/main/tinywrapper/main.c
 @@ -19,6 +19,7 @@
@@ -42,16 +44,46 @@ index 6fa233e..c7ee24d 100644
  #include "env.h"
  
  #if defined(GIT_HASH) && defined(GIT_BRANCH)
-@@ -47,8 +48,67 @@ void glClearDepth(GLdouble depth) {
+@@ -47,8 +48,146 @@ void glClearDepth(GLdouble depth) {
      es3_functions.glClearDepthf((GLfloat) depth);
  }
  
 +// Buffers given new storage by glBufferData(NULL) and not written since: see glMapBufferRange.
-+static unsigned char *orphaned;
-+static size_t orphaned_room;
++// Tracked in a bounded open-addressing hash set keyed by (context, buffer) and cleared on glDeleteBuffers.
++enum { ORPHAN_EMPTY = 0, ORPHAN_OCCUPIED = 1, ORPHAN_TOMBSTONE = 2 };
++typedef struct {
++    const context_t *ctx;
++    GLuint buffer;
++    unsigned char state;
++} orphan_slot_t;
++static orphan_slot_t *orphaned_slots;
++static size_t orphaned_cap, orphaned_count, orphaned_used;
 +static pthread_mutex_t orphaned_lock = PTHREAD_MUTEX_INITIALIZER;
 +
++static size_t orphan_hash(const context_t *ctx, GLuint buffer, size_t cap) {
++    uintptr_t h = ((uintptr_t)ctx >> 4) ^ ((uintptr_t)buffer * 2654435761u);
++    h ^= h >> 16;
++    return (size_t)(h & (cap - 1));
++}
++
++static bool orphan_rehash(size_t new_cap) {
++    orphan_slot_t *ns = calloc(new_cap, sizeof *ns);
++    if(!ns) return false;
++    for(size_t i = 0; i < orphaned_cap; i++) {
++        if(orphaned_slots[i].state != ORPHAN_OCCUPIED) continue;
++        size_t j = orphan_hash(orphaned_slots[i].ctx, orphaned_slots[i].buffer, new_cap);
++        while(ns[j].state == ORPHAN_OCCUPIED) j = (j + 1) & (new_cap - 1);
++        ns[j] = orphaned_slots[i];
++    }
++    free(orphaned_slots);
++    orphaned_slots = ns;
++    orphaned_cap = new_cap;
++    orphaned_used = orphaned_count;
++    return true;
++}
++
 +static GLuint bound_buffer(GLenum target) {
++    if(!current_context) return 0;
 +    int index = get_buffer_index(target);
 +    if(index != -1) return current_context->bound_buffers[index];
 +    GLint name = 0;
@@ -59,28 +91,69 @@ index 6fa233e..c7ee24d 100644
 +    return (GLuint)name;
 +}
 +
-+static void set_orphaned(GLuint buffer, bool value) {
-+    if(!buffer) return;
++static void set_orphaned(const context_t *ctx, GLuint buffer, bool value) {
++    if(!ctx || !buffer) return;
 +    pthread_mutex_lock(&orphaned_lock);
-+    if(value && buffer >= orphaned_room) {
-+        size_t room = orphaned_room ? orphaned_room : 256;
-+        while(room <= buffer) room *= 2;
-+        unsigned char *grown = realloc(orphaned, room);
-+        if(grown) {
-+            memset(grown + orphaned_room, 0, room - orphaned_room);
-+            orphaned = grown;
-+            orphaned_room = room;
++    if(!value) {
++        if(orphaned_cap) {
++            for(size_t i = orphan_hash(ctx, buffer, orphaned_cap);; i = (i + 1) & (orphaned_cap - 1)) {
++                orphan_slot_t *s = &orphaned_slots[i];
++                if(s->state == ORPHAN_EMPTY) break;
++                if(s->state == ORPHAN_OCCUPIED && s->ctx == ctx && s->buffer == buffer) {
++                    s->state = ORPHAN_TOMBSTONE;
++                    orphaned_count--;
++                    break;
++                }
++            }
++        }
++        pthread_mutex_unlock(&orphaned_lock);
++        return;
++    }
++    if(!orphaned_cap) {
++        if(!orphan_rehash(64)) {
++            pthread_mutex_unlock(&orphaned_lock);
++            return;
++        }
++    } else if((orphaned_used + 1) * 2 > orphaned_cap) {
++        size_t next = (orphaned_count * 4 < orphaned_cap) ? orphaned_cap : orphaned_cap * 2;
++        if(!orphan_rehash(next)) {
++            pthread_mutex_unlock(&orphaned_lock);
++            return;
 +        }
 +    }
-+    if(buffer < orphaned_room) orphaned[buffer] = value;
++    size_t tomb = orphaned_cap;
++    for(size_t i = orphan_hash(ctx, buffer, orphaned_cap);; i = (i + 1) & (orphaned_cap - 1)) {
++        orphan_slot_t *s = &orphaned_slots[i];
++        if(s->state == ORPHAN_OCCUPIED && s->ctx == ctx && s->buffer == buffer) break;
++        if(s->state == ORPHAN_TOMBSTONE && tomb == orphaned_cap) tomb = i;
++        if(s->state == ORPHAN_EMPTY) {
++            size_t dst = tomb < orphaned_cap ? tomb : i;
++            if(orphaned_slots[dst].state == ORPHAN_EMPTY) orphaned_used++;
++            orphaned_slots[dst] = (orphan_slot_t){ctx, buffer, ORPHAN_OCCUPIED};
++            orphaned_count++;
++            break;
++        }
++    }
 +    pthread_mutex_unlock(&orphaned_lock);
 +}
 +
 +// Whether the buffer was orphaned and not written since; it no longer counts as orphaned after this.
-+static bool take_orphaned(GLuint buffer) {
++static bool take_orphaned(const context_t *ctx, GLuint buffer) {
++    if(!ctx || !buffer) return false;
 +    pthread_mutex_lock(&orphaned_lock);
-+    bool was = buffer < orphaned_room && orphaned[buffer];
-+    if(was) orphaned[buffer] = 0;
++    bool was = false;
++    if(orphaned_cap) {
++        for(size_t i = orphan_hash(ctx, buffer, orphaned_cap);; i = (i + 1) & (orphaned_cap - 1)) {
++            orphan_slot_t *s = &orphaned_slots[i];
++            if(s->state == ORPHAN_EMPTY) break;
++            if(s->state == ORPHAN_OCCUPIED && s->ctx == ctx && s->buffer == buffer) {
++                s->state = ORPHAN_TOMBSTONE;
++                orphaned_count--;
++                was = true;
++                break;
++            }
++        }
++    }
 +    pthread_mutex_unlock(&orphaned_lock);
 +    return was;
 +}
@@ -88,29 +161,37 @@ index 6fa233e..c7ee24d 100644
 +void glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
 +    if(!current_context) return;
 +    es3_functions.glBufferData(target, size, data, usage);
-+    set_orphaned(bound_buffer(target), data == NULL);
++    set_orphaned(current_context, bound_buffer(target), data == NULL);
 +}
 +
 +void glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data) {
 +    if(!current_context) return;
 +    es3_functions.glBufferSubData(target, offset, size, data);
-+    set_orphaned(bound_buffer(target), false);
++    set_orphaned(current_context, bound_buffer(target), false);
 +}
 +
 +void glCopyBufferSubData(GLenum readTarget, GLenum writeTarget, GLintptr readOffset, GLintptr writeOffset,
 +                         GLsizeiptr size) {
 +    if(!current_context) return;
 +    es3_functions.glCopyBufferSubData(readTarget, writeTarget, readOffset, writeOffset, size);
-+    set_orphaned(bound_buffer(writeTarget), false);
++    set_orphaned(current_context, bound_buffer(writeTarget), false);
++}
++
++void glDeleteBuffers(GLsizei n, const GLuint *buffers) {
++    if(!current_context) return;
++    if(buffers && n > 0) {
++        for(GLsizei i = 0; i < n; i++) set_orphaned(current_context, buffers[i], false);
++    }
++    es3_functions.glDeleteBuffers(n, buffers);
 +}
 +
  void *glMapBuffer(GLenum target, GLenum access) {
      if(!current_context) return NULL;
-+    take_orphaned(bound_buffer(target));
++    take_orphaned(current_context, bound_buffer(target));
  
      GLenum access_range;
      GLint length;
-@@ -399,6 +459,18 @@ void *glMapBufferRange( 	GLenum target,
+@@ -399,6 +538,18 @@ void *glMapBufferRange( 	GLenum target,
                             GLintptr offset,
                             GLsizeiptr length,
                             GLbitfield access) {
@@ -120,7 +201,7 @@ index 6fa233e..c7ee24d 100644
 +    // those writes landed in the storage it was reading: sprites from elsewhere in the atlases, a flickering GUI and
 +    // a black ground when zoomed out. The first map after new storage discards the whole buffer instead, which the
 +    // driver answers with fresh memory; nothing in the buffer was valid anyway.
-+    if(take_orphaned(bound_buffer(target)) && (access & GL_MAP_UNSYNCHRONIZED_BIT) && !(access & GL_MAP_READ_BIT)) {
++    if(take_orphaned(current_context, bound_buffer(target)) && (access & GL_MAP_UNSYNCHRONIZED_BIT) && !(access & GL_MAP_READ_BIT)) {
 +        static bool said;
 +        if(!said) fprintf(stderr, "LTW: a map that doesn't wait, after new storage, discards the buffer\n");
 +        said = true;

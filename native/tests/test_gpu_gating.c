@@ -2,7 +2,6 @@
 
 #include <assert.h>
 #include <elf.h>
-#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +46,6 @@ static size_t build_synthetic_elf(uint8_t *buf, size_t cap, uint16_t machine, co
     write_u16(buf + 54, 56);
     write_u16(buf + 56, 2); /* PT_LOAD + PT_DYNAMIC */
 
-    /* Phdr[0]: PT_LOAD covering the whole file at vaddr 0x1000 */
     uint8_t *p0 = buf + phoff;
     write_u32(p0 + 0, PT_LOAD);
     write_u32(p0 + 4, PF_R);
@@ -58,7 +56,6 @@ static size_t build_synthetic_elf(uint8_t *buf, size_t cap, uint16_t machine, co
     write_u64(p0 + 40, total);
     write_u64(p0 + 48, 0x1000);
 
-    /* Phdr[1]: PT_DYNAMIC */
     uint8_t *p1 = buf + phoff + 56;
     write_u32(p1 + 0, PT_DYNAMIC);
     write_u32(p1 + 4, PF_R);
@@ -69,11 +66,10 @@ static size_t build_synthetic_elf(uint8_t *buf, size_t cap, uint16_t machine, co
     write_u64(p1 + 40, 48);
     write_u64(p1 + 48, 8);
 
-    /* Dynamic entries: DT_STRTAB, DT_NEEDED, DT_NULL */
     write_u64(buf + dynoff + 0, DT_STRTAB);
     write_u64(buf + dynoff + 8, 0x1000 + stroff);
     write_u64(buf + dynoff + 16, DT_NEEDED);
-    write_u64(buf + dynoff + 24, 1); /* offset 1 in strtab */
+    write_u64(buf + dynoff + 24, 1);
     write_u64(buf + dynoff + 32, DT_NULL);
     write_u64(buf + dynoff + 40, 0);
 
@@ -98,7 +94,6 @@ static void test_gpu_classification(void) {
     assert(fa_gpu_classify_vendor("Mali-G615 MC6") == FA_GPU_MALI);
     assert(fa_gpu_classify_vendor("Immortalis-G720 MC12") == FA_GPU_MALI);
 
-    /* Real hardware renderer strings observed across Step 2E devices */
     fa_gpu_unwrap_angle_name("ANGLE ((Samsung Xclipse 920) on Vulkan 1.3.279)", name, sizeof(name));
     assert(strcmp(name, "Samsung Xclipse 920") == 0);
     assert(fa_gpu_classify_vendor("ANGLE ((Samsung Xclipse 920) on Vulkan 1.3.279)") == FA_GPU_XCLIPSE);
@@ -114,29 +109,14 @@ static void test_gpu_classification(void) {
     assert(fa_gpu_classify_vendor(name) == FA_GPU_ADRENO);
     assert(fa_gpu_classify_vendor("AMD Radeon Graphics (RADV VANGOGHLITE)") == FA_GPU_XCLIPSE);
     assert(fa_gpu_classify_vendor("PanVK-G57 MC2") == FA_GPU_MALI);
+    assert(strcmp(fa_gpu_vendor_name(FA_GPU_ADRENO), "Adreno") == 0);
     printf("PASS: test_gpu_classification\n");
 }
 
-static void test_backend_and_driver_gating(void) {
-    fa_device_caps_t adreno = {
-        .vendor = FA_GPU_ADRENO, .sdk_int = 37,
-        .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = true,
-    };
-    fa_device_caps_t mali = {
-        .vendor = FA_GPU_MALI, .sdk_int = 35,
-        .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = false,
-    };
-
-    /* Mali must NOT be blocked from Zink or LTW; ONLY Freedreno KGSL is Adreno-only */
-    assert(fa_backend_check(FA_BACKEND_ZINK_SYSTEM, &mali).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_ZINK_CUSTOM, &mali).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_LTW_NATIVE, &mali).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_GL_CUSTOM, &mali).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_GL_CUSTOM, &adreno).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_FREEDRENO_KGSL, &mali).status == FA_GATE_REJECT);
-    assert(fa_backend_check(FA_BACKEND_FREEDRENO_KGSL, &adreno).status == FA_GATE_OK);
+static void test_driver_gating(void) {
+    fa_device_caps_t adreno = { .vendor = FA_GPU_ADRENO, .sdk_int = 37 };
+    fa_device_caps_t mali = { .vendor = FA_GPU_MALI, .sdk_int = 35 };
+    fa_device_caps_t xclipse = { .vendor = FA_GPU_XCLIPSE, .sdk_int = 36 };
 
     /* Path traversal guard */
     assert(fa_path_is_safe_archive_entry("vulkan.adreno.so"));
@@ -148,13 +128,6 @@ static void test_backend_and_driver_gating(void) {
     /* AdrenoTools .zip metadata & soname vendor matching */
     fa_driver_meta_t turnip = { .name = "Turnip v27.0.0", .library_name = "vulkan.adreno.so", .schema_version = 1, .min_api = 28 };
     fa_driver_meta_t panvk = { .name = "PanVK r8", .library_name = "libvulkan_panfrost.so", .schema_version = 1, .min_api = 29 };
-    fa_gpu_vendor_t dv = FA_GPU_UNKNOWN;
-
-    fa_device_caps_t xclipse = {
-        .vendor = FA_GPU_XCLIPSE, .sdk_int = 36,
-        .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = false,
-    };
     fa_driver_meta_t qcom886 = {
         .name = "886.6", .library_name = "vulkan.adr886.so",
         .schema_version = 1, .min_api = 33, .vendor = "Qualcomm",
@@ -163,6 +136,7 @@ static void test_backend_and_driver_gating(void) {
         .name = "RADV Xclipse (Mesa 27.0.0-devel-1fb017b)", .library_name = "vulkan.radeon.so",
         .schema_version = 1, .min_api = 34, .vendor = "Mesa",
     };
+    fa_gpu_vendor_t dv = FA_GPU_UNKNOWN;
 
     assert(fa_driver_soname_vendor("vulkan.adr886.so") == FA_GPU_ADRENO);
     assert(fa_driver_soname_vendor("vulkan.ad891.so") == FA_GPU_ADRENO);
@@ -187,75 +161,7 @@ static void test_backend_and_driver_gating(void) {
     assert(fa_driver_validate_elf_bytes(elf, n).status == FA_GATE_REJECT);
     n = build_synthetic_elf(elf, sizeof(elf), EM_X86_64, "libc.so");
     assert(fa_driver_validate_elf_bytes(elf, n).status == FA_GATE_REJECT);
-    printf("PASS: test_backend_and_driver_gating\n");
-}
-
-static void test_toggle_matrix(void) {
-    fa_device_caps_t adreno = {
-        .vendor = FA_GPU_ADRENO, .sdk_int = 37,
-        .has_vulkan_11 = true, .has_gles_30 = true,
-        .has_kgsl_node = true,
-    };
-
-    /* ASTC + Low sprites conflict -> keeps ASTC, disables Low sprites; strips non-applicable backend flags */
-    fa_graphics_config_t cfg = {
-        .backend = FA_BACKEND_ZINK_SYSTEM,
-        .use_custom_vulkan = true,
-        .use_qgl_config = true,
-        .use_astc_cache = true,
-        .use_low_sprites = true,
-        .use_gpu_compression = true,
-        .use_freedreno_sysmem = true,
-        .use_panvk_tiler_ir = true,
-        .clamp_gl_33 = true,
-    };
-    fa_gate_result_t r = fa_graphics_sanitize_config(&cfg, &adreno);
-    assert(r.status == FA_GATE_WARN);
-    assert(!cfg.use_custom_vulkan);
-    assert(!cfg.use_qgl_config);
-    assert(!cfg.use_freedreno_sysmem);
-    assert(!cfg.use_panvk_tiler_ir);
-    assert(cfg.use_astc_cache && !cfg.use_low_sprites);
-    assert(fa_graphics_needs_gl_layer(&cfg));
-
-    /* Low sprites + GPU compression conflict -> disables GPU compression */
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.backend = FA_BACKEND_LTW_NATIVE;
-    cfg.use_low_sprites = true;
-    cfg.use_gpu_compression = true;
-    r = fa_graphics_sanitize_config(&cfg, &adreno);
-    assert(r.status == FA_GATE_WARN);
-    assert(cfg.use_low_sprites && !cfg.use_gpu_compression);
-    printf("PASS: test_toggle_matrix\n");
-}
-
-static void test_drivercheck_parser(void) {
-    const char *sample_log =
-        "drivercheck: zink Vulkan 1.3(Turnip Adreno (TM) 750)\n"
-        "drivercheck: memory 12288 MB, 9400 MB available\n"
-        "drivercheck: atlases draws=1 comesBack=1 copies=1 takes=64 of=64\n"
-        "drivercheck: formats Vulkan 1.4 (Turnip Adreno (TM) 750): BC yes, ETC2 yes, EAC yes, ASTC yes\n"
-        "speedtest: 2376x1080 240 frames in 1512 ms\n"
-        "speedtest: 1188x540 480 frames in 1500 ms\n";
-    fa_drivercheck_summary_t s;
-    fa_drivercheck_parse_log(sample_log, &s);
-    assert(!s.has_fault);
-    assert(s.memory_total_mb == 12288 && s.memory_avail_mb == 9400);
-    assert(s.atlases.valid && s.atlases.draws && s.atlases.comes_back && s.atlases.copies);
-    assert(s.atlases.takes_mb == 64 && s.atlases.compressed_mb == 64);
-    assert(s.has_formats && strcmp(s.vulkan_version, "1.4") == 0);
-    assert(s.vk_bc && s.vk_etc2 && s.vk_eac && s.vk_astc);
-    assert(s.speed_count == 2);
-    assert(s.speed[0].width == 2376 && s.speed[0].frames == 240);
-    assert(fabs(s.speed[0].ms_per_frame - 6.3) < 0.05);
-
-    const char *fault_log =
-        "drivercheck: no OpenGL 3.3 context\n"
-        "panvk: JM atom 27 failed: event=0x58\n";
-    fa_drivercheck_parse_log(fault_log, &s);
-    assert(s.needs_opengl33_override && s.has_fault);
-    assert(strstr(s.fault_line, "JM atom 27 failed") != NULL);
-    printf("PASS: test_drivercheck_parser\n");
+    printf("PASS: test_driver_gating\n");
 }
 
 static void test_zink_vulkan_baseline_gating(void) {
@@ -263,32 +169,21 @@ static void test_zink_vulkan_baseline_gating(void) {
     const uint32_t vk14 = (1u << 22) | (4u << 12);
 
     /* Stock OnePlus 12 Qualcomm 0762.43: Vulkan 1.3 without VK_KHR_maintenance5 */
-    fa_device_caps_t stock_a750 = {
-        .vendor = FA_GPU_ADRENO,
-        .sdk_int = 37,
-        .has_vulkan_11 = true,
-        .has_gles_30 = true,
-        .has_kgsl_node = true,
-        .system_vulkan = {
-            .probed = true,
-            .api_version = vk13,
-            .has_maintenance1 = true,
-            .has_maintenance5 = false,
-            .has_create_renderpass2 = true,
-            .has_dynamic_rendering = true,
-            .has_descriptor_template = true,
-            .has_timeline_semaphore = true,
-            .has_null_descriptor = true,
-            .device_name = "Adreno (TM) 750",
-        },
+    fa_zink_vk_caps_t stock_a750 = {
+        .probed = true,
+        .api_version = vk13,
+        .has_maintenance1 = true,
+        .has_maintenance5 = false,
+        .has_create_renderpass2 = true,
+        .has_dynamic_rendering = true,
+        .has_descriptor_template = true,
+        .has_timeline_semaphore = true,
+        .has_null_descriptor = true,
+        .device_name = "Adreno (TM) 750",
     };
-    fa_gate_result_t r = fa_backend_check(FA_BACKEND_ZINK_SYSTEM, &stock_a750);
+    fa_gate_result_t r = fa_zink_check_vk_caps(&stock_a750);
     assert(r.status == FA_GATE_REJECT);
     assert(strstr(r.reason, "VK_KHR_maintenance5") != NULL);
-    /* Custom Zink (Turnip / PanVK / QCOM v886.6+) MUST remain allowed */
-    assert(fa_backend_check(FA_BACKEND_ZINK_CUSTOM, &stock_a750).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_FREEDRENO_KGSL, &stock_a750).status == FA_GATE_OK);
-    assert(fa_backend_check(FA_BACKEND_LTW_NATIVE, &stock_a750).status == FA_GATE_OK);
 
     /* Turnip v27.0.0 / PanVK v27.0.0 / Qualcomm v886.6: full Mesa 26.3 baseline */
     fa_zink_vk_caps_t vk14_ok = {
@@ -304,8 +199,6 @@ static void test_zink_vulkan_baseline_gating(void) {
         .device_name = "Turnip Adreno (TM) 750",
     };
     assert(fa_zink_check_vk_caps(&vk14_ok).status == FA_GATE_OK);
-    stock_a750.system_vulkan = vk14_ok;
-    assert(fa_backend_check(FA_BACKEND_ZINK_SYSTEM, &stock_a750).status == FA_GATE_OK);
 
     /* Missing robustness2.nullDescriptor -> rejected */
     fa_zink_vk_caps_t no_null = vk14_ok;
@@ -320,21 +213,12 @@ static void test_zink_vulkan_baseline_gating(void) {
     r = fa_zink_check_vk_caps(&no_tl);
     assert(r.status == FA_GATE_REJECT);
     assert(strstr(r.reason, "VK_KHR_timeline_semaphore") != NULL);
-
-    /* Parser handles zink gated off diagnostic */
-    fa_drivercheck_summary_t s;
-    fa_drivercheck_parse_log(
-        "drivercheck: zink gated off: Vulkan 1.3 (Adreno (TM) 750) lacks VK_KHR_maintenance5\n", &s);
-    assert(s.zink_gated_off);
-    assert(strstr(s.zink_gate_reason, "VK_KHR_maintenance5") != NULL);
     printf("PASS: test_zink_vulkan_baseline_gating\n");
 }
 
 int main(void) {
     test_gpu_classification();
-    test_backend_and_driver_gating();
-    test_toggle_matrix();
-    test_drivercheck_parser();
+    test_driver_gating();
     test_zink_vulkan_baseline_gating();
     return 0;
 }

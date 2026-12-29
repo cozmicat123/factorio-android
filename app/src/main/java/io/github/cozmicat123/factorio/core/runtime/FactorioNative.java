@@ -18,7 +18,6 @@ public final class FactorioNative {
 
     public static native int nativeClassifyGpuVendor(String renderer);
 
-    public static native String nativeUnwrapAngleName(String renderer);
 
     public static native String nativeValidateDriverMeta(
             String name, String libraryName, int schemaVersion, int minApi, String vendor,

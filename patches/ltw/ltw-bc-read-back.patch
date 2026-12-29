@@ -29,10 +29,10 @@ index e34589b..c2f8f0d 100644
  add_subdirectory(vgpu_shaderconv)
 diff --git a/ltw/src/main/tinywrapper/bc_copies.c b/ltw/src/main/tinywrapper/bc_copies.c
 new file mode 100644
-index 0000000..02b9dab
+index 0000000..a86fe98
 --- /dev/null
 +++ b/ltw/src/main/tinywrapper/bc_copies.c
-@@ -0,0 +1,719 @@
+@@ -0,0 +1,721 @@
 +// Pocket Foundry: BC textures that can be read back, as desktop OpenGL allows and OpenGL ES doesn't. Factorio checks
 +// its GPU texture compressor at every start by reading an atlas back (glGetCompressedTexImage,
 +// GL_TEXTURE_COMPRESSED_IMAGE_SIZE, glGetTexImage); without an answer it aborts ("VideoBitmapOpenGL.cpp:267:
@@ -196,13 +196,11 @@ index 0000000..02b9dab
 +        *channels = 4;
 +        return true;
 +    case GL_COMPRESSED_RED_RGTC1:
-+    case GL_COMPRESSED_SIGNED_RED_RGTC1:
 +        *internal = GL_R8;
 +        *format = GL_RED;
 +        *channels = 1;
 +        return true;
 +    case GL_COMPRESSED_RG_RGTC2:
-+    case GL_COMPRESSED_SIGNED_RG_RGTC2:
 +        *internal = GL_RG8;
 +        *format = GL_RG;
 +        *channels = 2;
@@ -392,18 +390,16 @@ index 0000000..02b9dab
 +                for (int t = 0; t < 16; t++) texels[t][3] = channel[t];
 +                break;
 +            case GL_COMPRESSED_RED_RGTC1:
-+            case GL_COMPRESSED_SIGNED_RED_RGTC1:
 +                bc4(b, channel);
 +                for (int t = 0; t < 16; t++) texels[t][0] = channel[t], texels[t][3] = 255;
 +                break;
 +            case GL_COMPRESSED_RG_RGTC2:
-+            case GL_COMPRESSED_SIGNED_RG_RGTC2:
 +                bc4(b, channel);
 +                bc4(b + 8, second);
 +                for (int t = 0; t < 16; t++) texels[t][0] = channel[t], texels[t][1] = second[t], texels[t][3] = 255;
 +                break;
 +            default:
-+                return false;   // BPTC: not decoded
++                return false;   // signed RGTC / BPTC: not decoded
 +            }
 +            for (int t = 0; t < 16; t++) {
 +                int x = bx * 4 + t % 4, y = by * 4 + t / 4;
@@ -540,8 +536,14 @@ index 0000000..02b9dab
 +        return false;
 +    }
 +    const GLsizei size = (GLsizei)blocks_size((GLenum)*internalformat, width, height);
-+    es3_functions.glCompressedTexImage2D(target, level, (GLenum)*internalformat, width, height, 0, size, NULL);
-+    if (es3_functions.glGetError() != GL_NO_ERROR) {
++    static int null_compressed_ok = -1;
++    if (null_compressed_ok != 0) {
++        es3_functions.glCompressedTexImage2D(target, level, (GLenum)*internalformat, width, height, 0, size, NULL);
++        if (null_compressed_ok < 0) {
++            null_compressed_ok = (es3_functions.glGetError() == GL_NO_ERROR) ? 1 : 0;
++        }
++    }
++    if (null_compressed_ok == 0) {
 +        // Some drivers want the blocks: zeros, transparent black.
 +        void *zeros = calloc(1, (size_t)size);
 +        es3_functions.glCompressedTexImage2D(target, level, (GLenum)*internalformat, width, height, 0, size, zeros);

@@ -92,7 +92,7 @@ jobs:
               -Ithird_party/astc-encoder/Source -Inative/gl_layer -c "${f}" -o "${obj}"
           done
           ar rcs build-host-tests/libastcenc_host.a build-host-tests/astc_obj/*.o
-          clang -std=gnu17 -O1 -g -fPIC ${SAN} -Wall -Wextra -Wshadow -Werror \
+          clang -std=gnu17 -O1 -g -fPIC ${SAN} -Wall -Wextra -Werror -Wshadow -Wundef -Wnull-dereference -Wstrict-prototypes -Wmissing-prototypes -Werror=format-security \
             -Inative/gl_layer -Ithird_party/MojoSDL/include \
             -c native/gl_layer/gl_layer.c -o build-host-tests/gl_layer.o
           clang++ -O1 -g -fPIC -shared ${SAN} \
@@ -177,7 +177,7 @@ jobs:
             --header-filter='^.*/native/.*$' \
             --checks="${CHECKS}" \
             --warnings-as-errors='*' \
-            native/core/*.c native/sdl_bridge/*.c native/graphics/*.c native/app_jni/*.c
+            native/core/*.c native/sdl_bridge/*.c native/gl_layer/*.c native/graphics/*.c native/app_jni/*.c
 
       - name: Audit built ELF artifacts (ABI, 16KB page align, NX stack, no TEXTREL, TLS align, symbols)
         run: |
