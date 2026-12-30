@@ -275,7 +275,7 @@ object DriverProbe {
             spriteQuality = tier,
             lightGraphics = light,
             lightLoading = small,
-            astcCache = !hasNativeBc,
+            astcCache = if (hasNativeBc) settings.astcCache else true,
             fromSpeedTest = fit != null,
         )
     }
@@ -369,7 +369,7 @@ object DriverProbe {
                 env["MESA_LOADER_DRIVER_OVERRIDE"] = glCustom.mesaDriver
             }
             if (glCustom.isGlesWrapper) {
-                GLESProvider.nativeProvider().setEnvironment(env)
+                GLESProvider.getGlesProvider(paths.angle, settings.useAngle && BackendPlanner.canUseAngle(profile)).setEnvironment(env)
                 env["LIBGL_NOERROR"] = "1"
                 env["force_glsl_extensions_warn"] = "true"
                 env["allow_higher_compat_version"] = "true"
@@ -380,7 +380,7 @@ object DriverProbe {
             }
             glCustom.defaultEnv.forEach { (k, v) -> env[k] = v }
         } else {
-            val glesProvider = GLESProvider.nativeProvider()
+            val glesProvider = GLESProvider.getGlesProvider(paths.angle, settings.useAngle && BackendPlanner.canUseAngle(profile))
             glesProvider.setEnvironment(env)
             useBypass = glesProvider.requiresNamespace()
             env["LIBGL_NOERROR"] = "1"

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from MojoLauncher/MojoLauncher@803b104c (pref_experimental.xml), LGPL-3.0. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <io.github.cozmicat123.factorio.ui.mojo.BackButtonPreference />
+
+    <PreferenceCategory android:title="@string/preference_category_experimental_settings">
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="bigCoreAffinity"
+            android:title="@string/preference_force_big_core_title"
+            android:summary="@string/preference_force_big_core_desc"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="freedrenoSysmem"
+            android:title="@string/preference_sysmem_title"
+            android:summary="@string/preference_sysmem_summary"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="ubwcWorkaround"
+            android:title="@string/preference_ubwc_title"
+            android:summary="@string/preference_ubwc_summary"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="useQglConfig"
+            android:title="@string/preference_qgl_config_title"
+            android:summary="@string/preference_qgl_config_summary"
+            android:persistent="false" />
+
+        <Preference
+            android:key="driverEnvOptions"
+            android:title="@string/preference_driver_env_title"
+            android:summary="@string/preference_driver_env_summary"
+            android:icon="@drawable/ic_px_console"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="detailedLogs"
+            android:title="@string/preference_detailed_logs_title"
+            android:summary="@string/preference_detailed_logs_summary"
+            android:icon="@drawable/ic_px_hash"
+            android:persistent="false" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

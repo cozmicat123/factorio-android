@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/save_item_text"
+    android:background="?attr/selectableItemBackground"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/_52sdp"
+    android:paddingStart="@dimen/_17sdp"
+    android:paddingEnd="@dimen/_17sdp"
+    android:textSize="@dimen/_12ssp"
+    android:textColor="@color/primary_text"
+    android:maxLines="2"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:drawablePadding="@dimen/_19sdp"
+    tools:text="Main Menu"
+    tools:ignore="RtlSymmetry" />

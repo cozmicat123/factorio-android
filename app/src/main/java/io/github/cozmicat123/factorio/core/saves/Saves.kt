@@ -1,18 +1,12 @@
 // Adapted from JulioFerrero/pocket-foundry@7bb35b37, licensed under GPL-3.0.
 package io.github.cozmicat123.factorio.core.saves
 
-import androidx.core.graphics.get
 import android.content.ContentValues
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.util.Log
 import io.github.cozmicat123.factorio.core.system.Paths
-import io.github.cozmicat123.factorio.core.system.TAG
 import io.github.cozmicat123.factorio.core.system.Uris
 import io.github.cozmicat123.factorio.core.system.sha256
 import java.io.File
@@ -99,31 +93,4 @@ object Saves {
         false   // a zip made elsewhere can have entry names that aren't UTF-8
     }
 
-    fun previewKey(save: File) = "${save.path}@${save.lastModified()}"
-
-    fun preview(save: File, sample: Int): Bitmap? = try {
-        ZipFile(save).use { zip ->
-            val entry = zip.entries().asSequence().firstOrNull { it.name.substringAfterLast('/') == "preview.jpg" } ?: return null
-            zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-        }?.let(::trimBlack)
-    } catch (e: Exception) {
-        Log.w(TAG, "No preview from ${save.name}", e)
-        null
-    }
-
-    /** Factorio's picture is 16:9; taken from a wider screen it carries black bands. */
-    private fun trimBlack(bitmap: Bitmap): Bitmap {
-        // JPEG leaves black a few levels above 0.
-        fun black(x: Int, y: Int) = bitmap[x, y].let { Color.red(it) + Color.green(it) + Color.blue(it) < 40 }
-        fun blackColumn(x: Int) = (0 until bitmap.height step 4).all { black(x, it) }
-        fun blackRow(y: Int) = (0 until bitmap.width step 4).all { black(it, y) }
-        var left = 0; var right = bitmap.width; var top = 0; var bottom = bitmap.height
-        while (left < bitmap.width / 2 && blackColumn(left)) left++
-        while (right > bitmap.width / 2 && blackColumn(right - 1)) right--
-        while (top < bitmap.height / 2 && blackRow(top)) top++
-        while (bottom > bitmap.height / 2 && blackRow(bottom - 1)) bottom--
-        // A night shot can be all dark.
-        if (right - left < bitmap.width / 2 || bottom - top < bitmap.height / 2) return bitmap
-        return Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
-    }
 }

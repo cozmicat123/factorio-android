@@ -53,26 +53,7 @@ object DriverCatalog {
             excludeKeywords = listOf("Linux", "Wayland", "glibc"),
             about = "Mesa Turnip AdrenoTools Vulkan driver for Adreno 6xx, 7xx, and 8xx GPUs.",
         ),
-        Source(
-            id = "banners-turnip-std",
-            name = "Turnip (Banners Standard)",
-            vendor = Vendor.ADRENO,
-            repo = "The412Banner/Banners-Turnip",
-            author = "The412Banner",
-            assetKeywords = listOf("Turnip-", ".zip"),
-            excludeKeywords = listOf("AIO", "OneUI", "Linux", "Wayland", "glibc", "8xx", "710", "720", "Test"),
-            about = "Standard Mesa Turnip AdrenoTools Vulkan driver for Adreno 6xx and 7xx GPUs.",
-        ),
-        Source(
-            id = "stevenmxz-turnip",
-            name = "Turnip (StevenMXZ)",
-            vendor = Vendor.ADRENO,
-            repo = "StevenMXZ/Adreno-Tools-Drivers",
-            author = "StevenMXZ",
-            assetKeywords = listOf("Turnip", ".zip"),
-            excludeKeywords = listOf("Linux", "Wayland", "glibc"),
-            about = "Mesa Turnip AdrenoTools Vulkan driver build by StevenMXZ.",
-        ),
+
         Source(
             id = "mali-panvk",
             name = "PanVK",
@@ -85,13 +66,23 @@ object DriverCatalog {
         ),
         Source(
             id = "radv-xclipse",
-            name = "RADV (Xclipse)",
+            name = "RADV (Xclipse Vulkan)",
             vendor = Vendor.XCLIPSE,
             repo = "JimVulkan/radv-xclipse",
             author = "JimVulkan",
             assetKeywords = listOf("radv-xclipse", ".zip"),
             excludeKeywords = listOf("Linux", "Wayland", "glibc"),
             about = "Mesa RADV Vulkan driver for Samsung Xclipse GPUs.",
+        ),
+        Source(
+            id = "radeonsi-xclipse",
+            name = "RadeonSI (Xclipse OpenGL)",
+            vendor = Vendor.XCLIPSE,
+            repo = "JimVulkan/radeonsi-xclipse",
+            author = "JimVulkan",
+            assetKeywords = listOf("radeonsi-xclipse", ".zip"),
+            excludeKeywords = listOf("Linux", "Wayland", "glibc"),
+            about = "Native Mesa RadeonSI desktop OpenGL driver for Samsung Xclipse GPUs.",
         ),
     )
 

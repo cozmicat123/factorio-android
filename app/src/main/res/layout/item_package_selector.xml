@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/_60sdp"
+    android:paddingHorizontal="@dimen/padding_medium"
+    >
+
+    <TextView
+        android:id="@+id/selector_view_ext_name"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/_2sdp"
+        android:layout_marginEnd="@dimen/_8sdp"
+        android:textColor="@color/secondary_text"
+        android:textSize="@dimen/_10ssp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        app:layout_constraintStart_toStartOf="@+id/selector_view_name"
+        app:layout_constraintEnd_toStartOf="@+id/selector_actions_barrier"
+        app:layout_constraintTop_toBottomOf="@+id/selector_view_name"
+        app:layout_constraintBottom_toBottomOf="parent"
+        tools:text="The412Banner - Vulkan 1.4.370" />
+
+    <TextView
+        android:id="@+id/selector_view_name"
+        style="@style/TextAppearance.AppCompat.Body1"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/_8sdp"
+        android:layout_marginEnd="@dimen/_8sdp"
+        android:textSize="@dimen/_12ssp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        app:layout_constraintBottom_toTopOf="@+id/selector_view_ext_name"
+        app:layout_constraintEnd_toStartOf="@+id/selector_actions_barrier"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintVertical_chainStyle="packed"
+        tools:text="Turnip (Banners-AIO)" />
+
+    <ImageButton
+        android:id="@+id/selector_view_removebtn"
+        android:layout_width="@dimen/_35sdp"
+        android:layout_height="0dp"
+        android:background="?attr/selectableItemBackground"
+        android:paddingVertical="@dimen/padding_heavy"
+        android:scaleType="fitCenter"
+
+        android:src="@drawable/ic_px_trash"
+        android:visibility="gone"
+        android:contentDescription="@string/driver_config_delete"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:visibility="visible" />
+
+    <Button
+        android:id="@+id/selector_view_setdefaultbtn"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+
+        android:background="?attr/selectableItemBackground"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/selector_view_removebtn"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:visibility="visible" />
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/selector_actions_barrier"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="start"
+        app:constraint_referenced_ids="selector_view_setdefaultbtn,selector_view_removebtn" />
+</androidx.constraintlayout.widget.ConstraintLayout>

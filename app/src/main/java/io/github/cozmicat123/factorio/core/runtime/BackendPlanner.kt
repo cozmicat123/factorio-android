@@ -24,6 +24,7 @@ object BackendPlanner {
         val systemZinkSupported: Boolean,
         val systemZinkReason: String,
         val sdkInt: Int,
+        val stockGlesIsAngle: Boolean = renderer.startsWith("ANGLE ("),
     )
 
     data class BackendAvailability(
@@ -40,6 +41,7 @@ object BackendPlanner {
         val forceGlesContext: Boolean,
         val glesMajorVersion: Int,
         val useGlesRoute: Boolean,
+        val glesProviderType: String,
         val customDriver: DriverStore.InstalledDriver?,
         val useQglConfig: Boolean,
         val useGlLayer: Boolean,
@@ -55,6 +57,9 @@ object BackendPlanner {
     fun defaultBackendFor(profile: DeviceProfile): BackendChoice =
         if (profile.vendor == Vendor.ADRENO && profile.hasKgsl) BackendChoice.FREEDRENO_KGSL
         else BackendChoice.LTW_NATIVE
+
+    fun canUseAngle(profile: DeviceProfile): Boolean =
+        profile.hasVulkan11 && !profile.stockGlesIsAngle
 
     fun availableBackends(
         profile: DeviceProfile,
@@ -179,6 +184,8 @@ object BackendPlanner {
         val isKgsl = resolved == BackendChoice.FREEDRENO_KGSL
         val glCustom = activeCustom?.takeIf { resolved == BackendChoice.GL_CUSTOM }
         val useGlesRoute = isLtw || (glCustom != null && glCustom.isGlesWrapper)
+        val preferAngle = useGlesRoute && settings.useAngle && canUseAngle(profile)
+        val glesProvider = if (useGlesRoute) GLESProvider.getGlesProvider(paths.angle, preferAngle) else null
 
         val hasNativeBc = when {
             isKgsl -> true
@@ -212,6 +219,7 @@ object BackendPlanner {
         env["TMPDIR"] = paths.tmp.absolutePath
         env["SDL3_DYNAMIC_API"] = paths.libSdl3Bridge.absolutePath
         env["FACTORIO_SDL_LIBRARY"] = paths.libSdl3.absolutePath
+        env["SDL_VIDEO_DRIVER"] = "android"
         env["SDL_ANDROID_LOW_LATENCY_AUDIO"] = "0"
         env["SDL_AUDIO_DEVICE_SAMPLE_FRAMES"] = "2048"
         env["SDL_TOUCH_MOUSE_EVENTS"] = "1"
@@ -242,7 +250,7 @@ object BackendPlanner {
                 env["MESA_LOADER_DRIVER_OVERRIDE"] = glCustom.mesaDriver
             }
             if (glCustom.isGlesWrapper) {
-                GLESProvider.nativeProvider().setEnvironment(env)
+                glesProvider?.setEnvironment(env)
                 env["LIBGL_NOERROR"] = "1"
                 env["force_glsl_extensions_warn"] = "true"
                 env["allow_higher_compat_version"] = "true"
@@ -253,9 +261,9 @@ object BackendPlanner {
             }
             glCustom.defaultEnv.forEach { (k, v) -> env[k] = v }
         } else {
-            val glesProvider = GLESProvider.nativeProvider()
-            glesProvider.setEnvironment(env)
-            useBypass = glesProvider.requiresNamespace()
+            val provider = glesProvider ?: GLESProvider.nativeProvider()
+            provider.setEnvironment(env)
+            useBypass = provider.requiresNamespace()
             env["LIBGL_NOERROR"] = "1"
             env["force_glsl_extensions_warn"] = "true"
             env["allow_higher_compat_version"] = "true"
@@ -283,6 +291,9 @@ object BackendPlanner {
         val cacheMaker = buildString {
             append(resolved.id)
             if (activeCustom != null) append(":").append(activeCustom.id)
+            if (preferAngle && glesProvider != null && glesProvider !is GLESProvider.NativeGLESProvider) {
+                append(":angle")
+            }
         }
 
         return LaunchPlan(
@@ -293,6 +304,7 @@ object BackendPlanner {
             forceGlesContext = false,
             glesMajorVersion = 0,
             useGlesRoute = useGlesRoute,
+            glesProviderType = glesProvider?.type().orEmpty(),
             customDriver = activeCustom,
             useQglConfig = useQgl,
             useGlLayer = useGlLayer,

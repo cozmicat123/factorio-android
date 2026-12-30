@@ -37,6 +37,7 @@ class Paths(val files: File, val cache: File, val nativeLibs: File) {
     // Imported / downloaded AdrenoTools Vulkan driver packages + Vulkan layer manifests.
     val drivers = File(files, "drivers")
     val driverStaging = File(files, "driver.importing")
+    val angle = File(files, "angle")
     val qglConfig = File(files, "qgl_config.txt")
 
     // Separate launcher lifecycle log + 2-crash boot sentinel (zero live stdout piping).

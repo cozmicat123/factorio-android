@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from MojoLauncher/MojoLauncher@803b104c (pref_main.xml), LGPL-3.0. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <io.github.cozmicat123.factorio.ui.mojo.BackButtonPreference />
+
+    <PreferenceCategory android:title="@string/preference_category_main_categories">
+
+        <Preference
+            android:key="video_screen_setting"
+            android:title="@string/preference_video_title"
+            android:summary="@string/preference_video_description"
+            android:fragment="io.github.cozmicat123.factorio.ui.prefs.VideoPreferenceFragment"
+            android:icon="@drawable/ic_px_image"
+            android:persistent="false" />
+
+        <Preference
+            android:key="game_screen_setting"
+            android:title="@string/preference_game_title"
+            android:summary="@string/preference_game_description"
+            android:fragment="io.github.cozmicat123.factorio.ui.prefs.GamePreferenceFragment"
+            android:icon="@drawable/ic_px_alt_sliders"
+            android:persistent="false" />
+
+        <Preference
+            android:key="experimental_screen_setting"
+            android:title="@string/preference_experimental_title"
+            android:summary="@string/preference_experimental_description"
+            android:fragment="io.github.cozmicat123.factorio.ui.prefs.ExperimentalPreferenceFragment"
+            android:icon="@drawable/ic_px_experiment"
+            android:persistent="false" />
+
+    </PreferenceCategory>
+
+    <Preference
+        android:key="notification_permission_request"
+        android:title="@string/preference_ask_for_notification_title"
+        android:summary="@string/preference_ask_for_notification_description"
+        android:icon="@drawable/ic_px_bell"
+        android:persistent="false" />
+
+    <Preference
+        android:key="about_licenses"
+        android:title="@string/preference_about_title"
+        android:icon="@drawable/ic_px_book"
+        android:persistent="false" />
+
+</PreferenceScreen>

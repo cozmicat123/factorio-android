@@ -147,8 +147,20 @@ class BackendPlannerTest {
         assertEquals("Turnip-v27.0.0-20261219-r6-Banners-AIO.zip", aio.assetName)
         assertEquals("abcd1234", aio.expectedSha256)
 
-        val std = DriverCatalog.parseLatestRelease(DriverCatalog.SOURCES.first { it.id == "banners-turnip-std" }, bannersJson)
-        assertEquals("Turnip-v27.0.0-20261219-r6.zip", std.assetName)
+        assertEquals(listOf("banners-turnip-aio"), DriverCatalog.sourcesFor(Vendor.ADRENO).map { it.id })
+        assertEquals(listOf("mali-panvk"), DriverCatalog.sourcesFor(Vendor.MALI).map { it.id })
+        assertEquals(listOf("radv-xclipse", "radeonsi-xclipse"), DriverCatalog.sourcesFor(Vendor.XCLIPSE).map { it.id })
+
+        val radeonsiJson = """
+            {
+              "tag_name": "v2.3.0",
+              "assets": [
+                {"name": "radeonsi-xclipse-26.3.0-devel-de14709.zip", "browser_download_url": "https://example/r.zip", "size": 200}
+              ]
+            }
+        """.trimIndent()
+        val radeonsi = DriverCatalog.parseLatestRelease(DriverCatalog.SOURCES.first { it.id == "radeonsi-xclipse" }, radeonsiJson)
+        assertEquals("radeonsi-xclipse-26.3.0-devel-de14709.zip", radeonsi.assetName)
 
         val panvkJson = """
             {
@@ -487,5 +499,53 @@ class BackendPlannerTest {
         assertEquals(p.libGlLayer.absolutePath, mgPlan.eglLibraryForMojoExec)
         assertEquals(installedMg.libraryFile.absolutePath, mgPlan.env["FA_GL_LAYER_EGL"])
         assertEquals(p.shaderCache.absolutePath, mgPlan.env["MG_DIR_PATH"])
+    }
+
+    @Test
+    fun plannerSetsAndroidVideoDriverRoutesExternalAngleAndRecommendPreservesAstcCache() {
+        val p = paths()
+        p.angle.mkdirs()
+        File(p.angle, "libEGL_angle.so").writeText("egl")
+        File(p.angle, "libGLESv2_angle.so").writeText("gles")
+
+        val maliProfile = DeviceProfile(
+            vendor = Vendor.MALI,
+            renderer = "Mali-G57 MC2",
+            hasKgsl = false,
+            hasVulkan11 = true,
+            stockGlesHasBc = false,
+            systemZinkSupported = false,
+            systemZinkReason = "",
+            sdkInt = 33,
+        )
+        val settings = Settings(FakePrefs())
+        settings.backend = BackendChoice.LTW_NATIVE
+        settings.useAngle = true
+        val plan = BackendPlanner.plan(maliProfile, settings, p, null)
+        assertEquals("android", plan.env["SDL_VIDEO_DRIVER"])
+        assertEquals(File(p.angle, "libEGL_angle.so").absolutePath, plan.env["LIBGL_EGL"])
+        assertEquals(File(p.angle, "libGLESv2_angle.so").absolutePath, plan.env["LIBGL_GLES"])
+        assertFalse(plan.useNamespaceBypass)
+        assertTrue(plan.cacheMakerId.endsWith(":angle"))
+
+        val xclipseProfile = maliProfile.copy(
+            vendor = Vendor.XCLIPSE,
+            renderer = "ANGLE ((Samsung Xclipse 920) on Vulkan 1.3.279)",
+        )
+        assertFalse(BackendPlanner.canUseAngle(xclipseProfile))
+
+        val adrenoProfile = DeviceProfile(
+            vendor = Vendor.ADRENO,
+            renderer = "Adreno (TM) 750",
+            hasKgsl = true,
+            hasVulkan11 = true,
+            stockGlesHasBc = true,
+            systemZinkSupported = false,
+            systemZinkReason = "",
+            sdkInt = 37,
+        )
+        settings.astcCache = true
+        val rec = DriverProbe.recommend(adrenoProfile, settings, emptyList(), ramGb = 16, lowRam = false, nativeW = 2376, nativeH = 1080)
+        assertTrue(rec.astcCache)
     }
 }

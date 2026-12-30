@@ -21,6 +21,9 @@ class Settings(private val prefs: SharedPreferences) {
     var lightLoading by prefs.bool(LIGHT_LOADING, false)
     var fastStart by prefs.bool(FAST_START, true)
     var astcCache by prefs.bool(ASTC_CACHE, true)
+    var useAngle by prefs.bool(USE_ANGLE, false)
+    var ignoreNotch by prefs.bool(IGNORE_NOTCH, false)
+    var sustainedPerformance by prefs.bool(SUSTAINED_PERFORMANCE, false)
     var bigCoreAffinity by prefs.bool(BIG_CORE_AFFINITY, true)
     var freedrenoSysmem by prefs.bool(FREEDRENO_SYSMEM, false)
     var freedrenoUbwcFix by prefs.bool(FREEDRENO_UBWC_FIX, false)
@@ -28,6 +31,8 @@ class Settings(private val prefs: SharedPreferences) {
     var pauseInBackground by prefs.bool(PAUSE_IN_BG, true)
     var detailedLogs by prefs.bool(DETAILED_LOGS, false)
     var defaultsApplied by prefs.bool(DEFAULTS_APPLIED, false)
+    var skipNotificationPrompt by prefs.bool(SKIP_NOTIFICATION_PROMPT, false)
+    var selectedSave by prefs.string(SELECTED_SAVE, "")
     var consecutiveEarlyCrashes by prefs.int(EARLY_CRASHES, 0)
     var systemZinkCapReason by prefs.string(SYS_ZINK_REASON, "")
     var systemZinkCapOk by prefs.bool(SYS_ZINK_OK, false)
@@ -82,6 +87,7 @@ class Settings(private val prefs: SharedPreferences) {
     fun resetGraphicsSafeMode() = prefs.edit(commit = true) {
         putString(BACKEND, BackendChoice.LTW_NATIVE.id)
         putString(CUSTOM_DRIVER_ID, "")
+        putBoolean(USE_ANGLE, false)
         putBoolean(FREEDRENO_SYSMEM, false)
         putBoolean(FREEDRENO_UBWC_FIX, false)
         putBoolean(USE_QGL_CONFIG, false)
@@ -109,11 +115,11 @@ class Settings(private val prefs: SharedPreferences) {
     }
 
     enum class BackendChoice(override val id: String, val label: String) : Stored {
-        FREEDRENO_KGSL("freedreno-kgsl", "Freedreno KGSL"),
-        ZINK_CUSTOM("zink-custom", "Zink (Custom Vulkan)"),
-        ZINK_SYSTEM("zink-system", "System Vulkan"),
+        FREEDRENO_KGSL("freedreno-kgsl", "Freedreno (KGSL)"),
+        ZINK_CUSTOM("zink-custom", "Zink (Vulkan)"),
+        ZINK_SYSTEM("zink-system", "Zink (System Vulkan)"),
         GL_CUSTOM("gl-custom", "Custom OpenGL / EGL"),
-        LTW_NATIVE("ltw-native", "OpenGL ES (LTW)"),
+        LTW_NATIVE("ltw-native", "LTW (OpenGL ES 3)"),
     }
 
     companion object {
@@ -135,6 +141,9 @@ class Settings(private val prefs: SharedPreferences) {
         private const val LIGHT_LOADING = "lightLoading"
         private const val FAST_START = "fastStart"
         private const val ASTC_CACHE = "astcCache"
+        private const val USE_ANGLE = "useAngle"
+        private const val IGNORE_NOTCH = "ignoreNotch"
+        private const val SUSTAINED_PERFORMANCE = "sustainedPerformance"
         private const val BIG_CORE_AFFINITY = "bigCoreAffinity"
         private const val FREEDRENO_SYSMEM = "freedrenoSysmem"
         private const val FREEDRENO_UBWC_FIX = "freedrenoUbwcFix"
@@ -142,6 +151,8 @@ class Settings(private val prefs: SharedPreferences) {
         private const val PAUSE_IN_BG = "pauseInBackground"
         private const val DETAILED_LOGS = "detailedLogs"
         private const val DEFAULTS_APPLIED = "defaultsApplied"
+        private const val SKIP_NOTIFICATION_PROMPT = "skipNotificationPrompt"
+        private const val SELECTED_SAVE = "selectedSave"
         private const val EARLY_CRASHES = "consecutiveEarlyCrashes"
         private const val SYS_ZINK_REASON = "systemZinkCapReason"
         private const val SYS_ZINK_OK = "systemZinkCapOk"

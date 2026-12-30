@@ -11,9 +11,13 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.graphics.Color
 import android.view.Surface
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import git.artdeell.mojoexec.MojoExec
 import git.mojo.sdl.SDL
@@ -32,18 +36,16 @@ import io.github.cozmicat123.factorio.core.runtime.SurfaceViewSurfaceProvider
 import io.github.cozmicat123.factorio.core.system.DisplaySize
 import io.github.cozmicat123.factorio.core.system.LauncherLog
 import io.github.cozmicat123.factorio.core.system.Paths
+import io.github.cozmicat123.factorio.core.saves.GameFilesProvider
 import io.github.cozmicat123.factorio.core.system.Settings
-import io.github.cozmicat123.factorio.ui.kit.FullScreenActivity
-import io.github.cozmicat123.factorio.ui.kit.MATCH
-import io.github.cozmicat123.factorio.ui.kit.add
-import io.github.cozmicat123.factorio.ui.kit.onBack
+import io.github.cozmicat123.factorio.core.system.WindowInsetsHelper
 import java.io.File
 import kotlin.concurrent.thread
 
 /**
  * Dedicated :game process hosting MojoSDL's native SurfaceView and the in-process ELF loader.
  */
-class GameActivity : FullScreenActivity(scaled = false) {
+class GameActivity : AppCompatActivity() {
     private val paths by lazy { Paths(this) }
     private val settings by lazy { Settings(this) }
     private val surfaceProvider = SurfaceViewSurfaceProvider()
@@ -56,17 +58,23 @@ class GameActivity : FullScreenActivity(scaled = false) {
     private val quitReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == GameService.BROADCAST_QUIT) {
-                LauncherLog.write(paths.launcherLog, "Quit requested from notification")
-                runCatching { SDL.nativeSendQuit() }
-                window.decorView.postDelayed({ finishAndExit(0) }, 4000)
+                requestQuitFromNotification()
             }
         }
+    }
+
+    private fun requestQuitFromNotification() {
+        LauncherLog.write(paths.launcherLog, "Quit requested from notification")
+        runCatching { SDL.nativeSendQuit() }
+        window.decorView.postDelayed({ finishAndExit(0) }, 4000)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setBackgroundDrawable(null)
+        window.setSustainedPerformanceMode(settings.sustainedPerformance)
 
         if (!paths.gameBinary.isFile) {
             LauncherLog.write(paths.launcherLog, "Aborting launch: ${paths.gameBinary} missing")
@@ -74,6 +82,12 @@ class GameActivity : FullScreenActivity(scaled = false) {
             return
         }
         paths.ensureRuntimeDirs()
+        for (note in GameFilesProvider.unnumberMods(paths.mods)) {
+            LauncherLog.write(paths.launcherLog, note)
+        }
+        val (rw, rh) = DisplaySize.scaled(this, settings.resolutionScale)
+        renderWidth = rw
+        renderHeight = rh
 
         val renderer = Gpu.renderer.orEmpty()
         val vendor = Vendor.fromCode(FactorioNative.nativeClassifyGpuVendor(renderer))
@@ -100,6 +114,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
             useAstcLayer = plan.useAstcCache,
             useLowLayer = plan.useLowSprites,
             useGpuCompression = plan.useGpuCompression,
+            renderHeight = renderHeight,
         )
 
         BootSentinel.markBootStarting(paths, plan.resolvedBackend.id)
@@ -117,9 +132,6 @@ class GameActivity : FullScreenActivity(scaled = false) {
             FactorioNative.nativeSetEnv(k, v)
         }
 
-        val (rw, rh) = DisplaySize.scaled(this, settings.resolutionScale)
-        renderWidth = rw
-        renderHeight = rh
         val refreshRate = if (Build.VERSION.SDK_INT >= 30) {
             display?.refreshRate ?: 60f
         } else {
@@ -218,18 +230,27 @@ class GameActivity : FullScreenActivity(scaled = false) {
         }
 
         val root = FrameLayout(this).apply {
-            setBackgroundColor(android.graphics.Color.BLACK)
-            add(surfaceView, MATCH, MATCH)
+            setBackgroundColor(Color.BLACK)
+            addView(
+                surfaceView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
         }
         setContentView(root)
-        onBack {
-            if (gameThreadStarted) {
-                SDL.onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE)
-                SDL.onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE)
+        WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (gameThreadStarted) {
+                    SDL.onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE)
+                    SDL.onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE)
+                }
             }
-            true
-        }
+        })
 
+        GameService.onQuitRequested = { runOnUiThread { requestQuitFromNotification() } }
         ContextCompat.registerReceiver(
             this,
             quitReceiver,
@@ -305,7 +326,13 @@ class GameActivity : FullScreenActivity(scaled = false) {
         GameService.start(this, paused = false)
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch)
+    }
+
     override fun onDestroy() {
+        GameService.onQuitRequested = null
         logWatch?.stop()
         runCatching { unregisterReceiver(quitReceiver) }
         GameService.stop(this)
@@ -313,6 +340,7 @@ class GameActivity : FullScreenActivity(scaled = false) {
     }
 
     private fun finishAndExit(code: Int) {
+        GameService.onQuitRequested = null
         logWatch?.stop()
         GameService.stop(this)
         runCatching { finishAndRemoveTask() }

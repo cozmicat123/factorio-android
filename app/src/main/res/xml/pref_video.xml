@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from MojoLauncher/MojoLauncher@803b104c (pref_video.xml), LGPL-3.0. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <io.github.cozmicat123.factorio.ui.mojo.BackButtonPreference />
+
+    <PreferenceCategory android:title="@string/preference_category_video">
+
+        <androidx.preference.ListPreference
+            android:key="renderer"
+            android:title="@string/mcl_setting_category_renderer"
+            android:icon="@drawable/ic_px_image_renderer"
+            android:persistent="false" />
+
+        <Preference
+            android:key="manageDrivers"
+            android:title="@string/driver_config_pref_title"
+            android:summary="@string/driver_config_pref_subtitle"
+            android:icon="@drawable/ic_px_runtime_mgr"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="zinkPreferSystemDriver"
+            android:title="@string/preference_vulkan_driver_system_title"
+            android:summary="@string/preference_vulkan_driver_system_description"
+            android:icon="@drawable/ic_px_volcano"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="use_angle"
+            android:title="@string/preference_use_angle_title"
+            android:summary="@string/preference_use_angle_description"
+            android:persistent="false" />
+
+        <Preference
+            android:key="download_angle"
+            android:title="@string/preference_download_angle_title"
+            android:summary="@string/preference_download_angle_description"
+            android:icon="@drawable/ic_px_file_dl"
+            android:persistent="false" />
+
+        <io.github.cozmicat123.factorio.ui.mojo.CustomSeekBarPreference
+            android:key="resolutionRatio"
+            android:title="@string/mcl_setting_title_resolution_scaler"
+            android:summary="@string/mcl_setting_subtitle_resolution_scaler"
+            android:icon="@drawable/ic_px_resolution"
+            android:max="@integer/resolution_seekbar_max"
+            android:persistent="false"
+            app:min="@integer/resolution_seekbar_min"
+            app:seekBarIncrement="@integer/resolution_seekbar_increment"
+            app:showSeekBarValue="true"
+            app:selectable="false" />
+
+        <androidx.preference.ListPreference
+            android:key="spriteQuality"
+            android:title="@string/preference_sprite_quality_title"
+            android:entries="@array/sprite_quality_names"
+            android:entryValues="@array/sprite_quality_values"
+            android:icon="@drawable/ic_px_image"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="lightGraphics"
+            android:title="@string/preference_light_graphics_title"
+            android:summary="@string/preference_light_graphics_summary"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="astcCache"
+            android:title="@string/preference_astc_cache_title"
+            android:summary="@string/preference_astc_cache_summary"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="ignoreNotch"
+            android:title="@string/mcl_setting_title_ignore_notch"
+            android:summary="@string/mcl_setting_subtitle_ignore_notch"
+            android:icon="@drawable/ic_px_viewport_expand"
+            android:persistent="false" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:key="sustainedPerformance"
+            android:title="@string/preference_sustained_performance_title"
+            android:summary="@string/preference_sustained_performance_description"
+            android:persistent="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/preference_category_diagnostics">
+
+        <Preference
+            android:key="runDriverCheck"
+            android:title="@string/preference_driver_check_title"
+            android:summary="@string/preference_driver_check_summary"
+            android:icon="@drawable/ic_px_speed"
+            android:persistent="false" />
+
+        <Preference
+            android:key="applyRecommended"
+            android:title="@string/preference_apply_recommended_title"
+            android:summary="@string/preference_apply_recommended_summary"
+            android:icon="@drawable/ic_px_zap"
+            android:persistent="false" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

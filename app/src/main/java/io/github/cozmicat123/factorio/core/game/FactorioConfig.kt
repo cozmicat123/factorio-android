@@ -36,6 +36,7 @@ object FactorioConfig {
         useAstcLayer: Boolean,
         useLowLayer: Boolean = settings.spriteQuality == SpriteQuality.LOW && hasNativeBc && !useAstcLayer,
         useGpuCompression: Boolean = false,
+        renderHeight: Int = 1080,
     ): Compression {
         val low = useLowLayer
         val baseCompression = when {
@@ -70,6 +71,7 @@ object FactorioConfig {
             lowVram = !prefs.getBoolean(LOW_VRAM_APPLIED, false),
             lightLoading = settings.lightLoading,
             lightLoadingApplied = prefs.getBoolean(LIGHT_LOADING_APPLIED, false),
+            renderHeight = renderHeight,
         )
         paths.config.parentFile?.mkdirs()
         paths.config.writeText(config)
@@ -122,14 +124,18 @@ object FactorioConfig {
         lowVram: Boolean = false,
         lightLoading: Boolean = false,
         lightLoadingApplied: Boolean = false,
+        renderHeight: Int = 1080,
     ): String {
         var config = if (ini.startsWith("; version=")) ini else VERSION_HEADER
         config = setIni(config, "path", "read-data", readData)
         config = setIni(config, "path", "write-data", writeData)
         if (!Regex("(?m)^ui-scale-mode=").containsMatchIn(config)) {
+            val defaultScale = if (renderHeight <= 720) "1.0" else "1.25"
             config = setIni(config, "interface", "ui-scale-mode", "manual-display-points")
-            config = setIni(config, "interface", "custom-proportional-ui-scale", "1.25")
+            config = setIni(config, "interface", "custom-proportional-ui-scale", defaultScale)
         }
+        // Guard against Wayland/X11 selection in Factorio's in-game graphics menu breaking SDL3 Android startup.
+        config = setIni(config, "graphics", "linux-preferred-video-driver", "auto")
         config = setIni(config, "graphics", "graphics-quality", spriteQuality.gameQuality)
         for (key in listOf("gpu-accelerated-compression", "gpu-accelerated-mipmap-compression")) {
             config = setIni(config, "graphics", key, (compression == Compression.GPU).toString())

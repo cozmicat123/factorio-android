@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from MojoLauncher/MojoLauncher@803b104c (view_logger.xml), LGPL-3.0. -->
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background_app">
+
+    <View
+        android:id="@+id/top_log_view"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/_52sdp"
+        android:background="@color/background_status_bar"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <ImageButton
+        android:id="@+id/log_view_back"
+        android:layout_width="@dimen/_42sdp"
+        android:layout_height="@dimen/_52sdp"
+        android:background="?attr/selectableItemBackground"
+        android:contentDescription="@string/preference_back_title"
+        android:padding="@dimen/_8sdp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_px_arrow_left"
+        app:layout_constraintBottom_toBottomOf="@+id/top_log_view"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <TextView
+        android:id="@+id/log_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingHorizontal="@dimen/_8sdp"
+        android:text="@string/logs_title"
+        android:textAppearance="?android:attr/textAppearanceMedium"
+        android:textColor="@color/primary_text"
+        app:layout_constraintBottom_toBottomOf="@+id/top_log_view"
+        app:layout_constraintEnd_toStartOf="@+id/log_btn_refresh"
+        app:layout_constraintStart_toEndOf="@+id/log_view_back"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <Button
+        android:id="@+id/log_btn_refresh"
+        style="@style/LauncherMenuButton"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:minWidth="0dp"
+        android:paddingHorizontal="@dimen/_10sdp"
+        android:text="@string/log_refresh"
+        android:textColor="@color/primary_text"
+        app:layout_constraintBottom_toBottomOf="@+id/top_log_view"
+        app:layout_constraintEnd_toStartOf="@+id/log_btn_copy"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <Button
+        android:id="@+id/log_btn_copy"
+        style="@style/LauncherMenuButton"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:minWidth="0dp"
+        android:paddingHorizontal="@dimen/_10sdp"
+        android:text="@string/log_copy"
+        android:textColor="@color/primary_text"
+        app:layout_constraintBottom_toBottomOf="@+id/top_log_view"
+        app:layout_constraintEnd_toStartOf="@+id/log_btn_share"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <Button
+        android:id="@+id/log_btn_share"
+        style="@style/LauncherMenuButton"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:minWidth="0dp"
+        android:paddingHorizontal="@dimen/_10sdp"
+        android:text="@string/log_share"
+        android:textColor="@color/minebutton_color"
+        app:layout_constraintBottom_toBottomOf="@+id/top_log_view"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <LinearLayout
+        android:id="@+id/log_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/_40sdp"
+        android:background="@color/background_bottom_bar"
+        android:orientation="horizontal"
+        app:layout_constraintTop_toBottomOf="@+id/top_log_view">
+
+        <Button
+            android:id="@+id/log_tab_factorio"
+            style="@style/LauncherMenuButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="@string/log_tab_factorio"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/log_tab_launcher"
+            style="@style/LauncherMenuButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="@string/log_tab_launcher"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/log_tab_driver"
+            style="@style/LauncherMenuButton"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="@string/log_tab_driver"
+            android:textAllCaps="false" />
+    </LinearLayout>
+
+    <ScrollView
+        android:id="@+id/content_log_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:background="#000000"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/log_tabs">
+
+        <TextView
+            android:id="@+id/content_log_view"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:padding="@dimen/_10sdp"
+            android:textIsSelectable="true"
+            android:textSize="11sp" />
+
+    </ScrollView>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

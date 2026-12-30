@@ -159,4 +159,34 @@ class StorageAndSentinelTest {
         assertTrue("texture-streaming=true" in vkIni)
         assertTrue("gpu-accelerated-compression=true" in vkIni)
     }
+
+    @Test
+    fun factorioConfigGuardsVideoDriverAndScalesUiFor720pAndBelow() {
+        val lowRes = FactorioConfig.update(
+            ini = "[graphics]\nlinux-preferred-video-driver=wayland\n",
+            readData = "/data/game/data",
+            writeData = "/data/factorio",
+            spriteQuality = SpriteQuality.MEDIUM,
+            compression = Compression.NONE,
+            textures = "none",
+            effects = null,
+            atlasCache = true,
+            renderHeight = 540,
+        )
+        assertTrue("linux-preferred-video-driver=auto" in lowRes)
+        assertTrue("custom-proportional-ui-scale=1.0" in lowRes)
+
+        val hiRes = FactorioConfig.update(
+            ini = "",
+            readData = "/data/game/data",
+            writeData = "/data/factorio",
+            spriteQuality = SpriteQuality.HIGH,
+            compression = Compression.CPU,
+            textures = "low-quality",
+            effects = null,
+            atlasCache = true,
+            renderHeight = 1080,
+        )
+        assertTrue("custom-proportional-ui-scale=1.25" in hiRes)
+    }
 }

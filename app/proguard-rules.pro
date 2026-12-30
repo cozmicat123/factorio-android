@@ -8,5 +8,8 @@
 -keep class io.github.cozmicat123.factorio.core.runtime.FactorioNative { *; }
 -keep class io.github.cozmicat123.factorio.core.system.NativeXz { *; }
 
+# Keep XML-inflated MojoLauncher UI widgets and Preference fragments under R8 minification.
+-keep class io.github.cozmicat123.factorio.ui.** { *; }
+
 # commons-compress optional zstd codec is unused (.tar.xz and .zip only).
 -dontwarn com.github.luben.zstd.**

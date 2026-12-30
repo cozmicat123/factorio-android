@@ -10,13 +10,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.cozmicat123.factorio.R
+import io.github.cozmicat123.factorio.core.runtime.FactorioNative
 
 /** Keeps a paused Factorio session alive in the background with a Quit action. */
 class GameService : Service() {
+    private val mainHandler = Handler(Looper.getMainLooper())
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -32,9 +36,7 @@ class GameService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_QUIT -> {
-                sendBroadcast(Intent(BROADCAST_QUIT).setPackage(packageName))
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                triggerQuit()
                 return START_NOT_STICKY
             }
         }
@@ -45,9 +47,16 @@ class GameService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        triggerQuit()
+    }
+
+    private fun triggerQuit() {
+        val handled = onQuitRequested?.let { cb -> runCatching { cb.invoke() }.isSuccess } ?: false
         sendBroadcast(Intent(BROADCAST_QUIT).setPackage(packageName))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+        val delayMs = if (handled) 5000L else 1000L
+        mainHandler.postDelayed({ FactorioNative.nativeExit(0) }, delayMs)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -77,6 +86,7 @@ class GameService : Service() {
 
     companion object {
         const val BROADCAST_QUIT = "io.github.cozmicat123.factorio.ACTION_QUIT_GAME"
+        @Volatile var onQuitRequested: (() -> Unit)? = null
         private const val CHANNEL = "game"
         private const val ID = 1
         private const val ACTION_QUIT = "io.github.cozmicat123.factorio.SERVICE_QUIT"

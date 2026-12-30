@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from MojoLauncher/MojoLauncher@803b104c (values.xml), LGPL-3.0. -->
+<resources>
+    <integer name="resolution_seekbar_increment">5</integer>
+    <integer name="resolution_seekbar_min">50</integer>
+    <integer name="resolution_seekbar_max">100</integer>
+</resources>
