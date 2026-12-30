@@ -1,5 +1,5 @@
 # Subsystem: Android App Shell (Launcher, Game Process, Drivers & Storage)
-Last Verified: 2026-12-29 | Repo Pin: `f69dcfe`
+Last Verified: 2026-12-30 | Repo Pin: `9e04e65`
 
 ## Scope & Entry Points
 - **Owns:** `app/build.gradle`, `app/lint.xml`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`, `app/src/main/java/io/github/cozmicat123/factorio/{LauncherActivity,GameActivity}.kt`, `core/{drivers,game,runtime,saves,system}/`, `ui/{kit,screens,stage}/`, `app/src/main/res/`, and JUnit tests `app/src/test/java/io/github/cozmicat123/factorio/{BackendPlannerTest,StorageAndSentinelTest,FakePrefs}.kt`.

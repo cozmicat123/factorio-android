@@ -1,5 +1,5 @@
 # Subsystem: Native Runtime (ELF Loader, Bionic ABI Shim, SDL3 Bridge & JNI)
-Last Verified: 2026-12-29 | Repo Pin: `f69dcfe`
+Last Verified: 2026-12-30 | Repo Pin: `9e04e65`
 
 ## Scope & Entry Points
 - **Owns:** `CMakeLists.txt`, `native/core/{elf_loader,abi_overrides,alloc_mimalloc,tls_aarch64,log,entry_cli}.c`, `native/core/{loader.h,tls_slow.S}`, `native/sdl_bridge/sdl3_bridge.c`, `native/app_jni/{factorio_jni,xz_jni}.c`, `native/app_jni/factorio_app.map`, `native/tests/{mock_sdl3,test_sdl3_bridge}.c`, and submodules `third_party/{BionicExtras,mimalloc,MojoSDL,mojoexec}` (+ `FetchContent` `xz 5.8.5`).
@@ -9,7 +9,7 @@ Last Verified: 2026-12-29 | Repo Pin: `f69dcfe`
 ## Execution & Data Flow
 1. `GameActivity.kt:116-145` sets `plan.env` via `FactorioNative.nativeSetEnv` (`setenv`, incl. `SDL3_DYNAMIC_API` + `FACTORIO_SDL_LIBRARY`), configures `MojoExec`, initializes `MojoSDL`, and starts `fa-main` (`GameActivity.kt:266-275`).
 2. `factorio_jni.c:151` calls `fa_elf_run` (`elf_loader.c`): maps untouched `factorio/bin/arm64/factorio` `ET_DYN` PIE, resolves symbols via Layer 2 `abi_overrides.c` + `alloc_mimalloc.c` -> Layer 1 `BionicExtras` -> Bionic, patches AArch64 `mrs Xt, tpidr_el0` sites (`tls_aarch64.c:77-150`) to trampolines backed by `tls_slow.S`, runs init arrays, and invokes `main` (`elf_loader.c:407-415`).
-3. Factorio invokes `SDL_InitDynamicAPI` -> `libSDL3_bridge.so:SDL_DYNAPI_entry(apiver=2)` (`sdl3_bridge.c:32-74`), which `dlopen`s `FACTORIO_SDL_LIBRARY` (`libSDL3.so`) and fills the jump table ordered from `third_party/MojoSDL/src/dynapi/SDL_dynapi_procs.h`.
+3. Factorio invokes `SDL_InitDynamicAPI` -> `libSDL3_bridge.so:SDL_DYNAPI_entry(apiver=2)` (`sdl3_bridge.c:32-75`), which `dlopen`s `FACTORIO_SDL_LIBRARY` (`libSDL3.so`) and fills the jump table ordered from `third_party/MojoSDL/src/dynapi/SDL_dynapi_procs.h`.
 4. On exit, `GameActivity.finishAndExit()` (`GameActivity.kt:315-321`) stops `FactorioLogWatch`/`GameService` and calls `FactorioNative.nativeExit()` (`factorio_jni.c:160-167`, `fflush(NULL)` + `_exit(code)`), avoiding `FINI_ARRAY` teardown crashes (e.g. QCOM `vkbhidlbase.so`) and EGL unload while `hwui` draws.
 
 ## Invariants & Non-Obvious Traps (`VERIFIED`)
@@ -19,12 +19,12 @@ Last Verified: 2026-12-29 | Repo Pin: `f69dcfe`
   `pthread_t=8`, `pthread_mutex_t=40`, `pthread_cond_t=48`, `pthread_rwlock_t=56`, `pthread_attr_t=56`, `sem_t=16`, `sigset_t=8`, `jmp_buf=256`, `sigjmp_buf=264`, `struct stat=128 (st_size@48, st_mtim@88)`, `struct statvfs=112`, `struct dirent=280 (d_name@19)`, `struct addrinfo=48 (ai_addr@32, ai_next@40)`, `struct rlimit=16`, `struct tm=56`.
 - **Core ABI shims (`native/core/abi_overrides.c`, `tls_aarch64.c`, `tls_slow.S`, `alloc_mimalloc.c`, `pin: f69dcfe`):**
   1. Local-exec TLS (`loader.h:14`, `FA_TLS_SLOT=2`): `tls_aarch64.c:32-48` allocates Variant I TLS blocks per thread via `mmap` + `pthread_key_create`; `tls_slow.S:13-86` preserves `x1..x18`, `x29..x30`, `NZCV`, and all 128-bit `q0..q31` (AAPCS64 only callee-saves `d8..d15`) and marks `.section .note.GNU-stack,"",%progbits`.
-  2. `struct addrinfo` (`abi_overrides.c:253-352`): translates field order and `AI_*`/`EAI_*` enums.
+  2. `struct addrinfo` (`abi_overrides.c:242-360`): translates field order and `AI_*`/`EAI_*` enums.
   3. `struct sigaction` (`abi_overrides.c:220`): translates 128-byte glibc `sigset_t` to 8-byte Bionic `sigset_t` and strips `SA_RESTORER` (`0x04000000`).
   4. `sysconf(_SC_*)` (`abi_overrides.c:365`): maps glibc constants to Bionic.
   5. `libstdc++` GNU locale (`abi_overrides.c:62-208`): emulates `fa_glibc_locale` with `_Alignas(64) _Thread_local g_cur_locale` (`abi_overrides.c:79`) so executable `PT_TLS >= 64` (checked in `native-ci.yml:232-238`).
   6. `__cxa_thread_atexit_impl` (`abi_overrides.c:399`): passes loader `&__dso_handle` to prevent Bionic `soinfo` abort.
-  7. Extra shims: `s_dlopen` strips `RTLD_DEEPBIND` (`0x8`, line 490); loader-aware `_dl_find_object`/`dl_iterate_phdr`/`dladdr` (lines 447–477); `/proc/self/exe` redirect in `readlink`/`open`/`fopen`/`realpath` (lines 502–538); GNU gettext stubs (542–545); `res_ninit`/`res_nclose` no-ops (548–549); `s_isoc23_vsscanf` (552, missing `SHIM_PUBLIC` in upstream `BionicExtras`); API-29 fallbacks `pthread_cond_clockwait` (580) & `posix_spawn_file_actions_addchdir_np` (594); 11 offline Steamworks stubs (607–655).
+  7. Extra shims: `s_dlopen` strips `RTLD_DEEPBIND` (`0x8`, line 490); loader-aware `_dl_find_object`/`dl_iterate_phdr`/`dladdr` (lines 447–488); `/proc/self/exe` redirect in `readlink`/`open`/`fopen`/`realpath` (lines 502–539); GNU gettext stubs (542–545); `res_ninit`/`res_nclose` no-ops (548–549); `s_isoc23_vsscanf` (552, missing `SHIM_PUBLIC` in upstream `BionicExtras`); API-29 fallbacks `pthread_cond_clockwait` (580) & `posix_spawn_file_actions_addchdir_np` (594); 11 offline Steamworks stubs (607–657).
 - **Allocator & `xz` JNI (`pin: f69dcfe`):** `alloc_mimalloc.c` guards cross-heap `realloc`/`free`/`malloc_usable_size` with `mi_any_heap_contains(ptr)` (so Bionic-allocated `realpath`/`strdup` buffers free safely) and sets `mi_option_purge_delay=250`; `xz_jni.c` uses `lzma_stream_decoder_mt` (capped at 8 threads, `128 MiB` threading limit, single-threaded fallback) with `GetByteArrayRegion`/`SetByteArrayRegion` bounce buffers (max `16 MiB` chunk, no `GetPrimitiveArrayCritical` held across MT waits).
 - **Build & CMake invariants (`CMakeLists.txt`, `pin: f69dcfe`):** `CMAKE_C_EXTENSIONS ON` (line 6, required by `BionicExtras/ucontext` GNU `asm`); `-Wl,-z,max-page-size=16384` (line 11); `MI_OVERRIDE=OFF`, `MI_OPT_ARCH=OFF`, `MI_STATS=OFF`, `MI_PROFILE=OFF` (lines 37–46); `-include stdbool.h` injected onto `mojoexec` (line 55); `factorio_app` exports only `Java_io_github_cozmicat123_factorio_*` via `factorio_app.map` (`native-ci.yml:265-271` fails on leaked `mi_`/`lzma_`/`fa_elf_`); local Termux builds need `-DANDROID_ABI=arm64-v8a`.
 
