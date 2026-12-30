@@ -44,7 +44,6 @@ fun File.readOrEmpty(): String = runCatching { readText() }.getOrDefault("")
 
 fun jsonOrNull(text: String?): JSONObject? = text?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-fun JSONArray.strings() = List(length()) { getString(it) }
 fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 
 object Uris {

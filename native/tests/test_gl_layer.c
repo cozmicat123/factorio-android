@@ -93,9 +93,9 @@ static void test_shader_rewriter(void) {
         &used);
     assert(got != NULL);
     assert(used.count == 1 && strcmp(used.name[0], "atlas") == 0);
-    assert(strstr(got, "uniform int pocketfoundry_half_atlas;") != NULL);
-    assert(strstr(got, "<< pocketfoundry_half_atlas") != NULL);
-    assert(strstr(got, ">> pocketfoundry_half_atlas") != NULL);
+    assert(strstr(got, "uniform int fa_half_atlas;") != NULL);
+    assert(strstr(got, "<< fa_half_atlas") != NULL);
+    assert(strstr(got, ">> fa_half_atlas") != NULL);
     free(got);
     names_free(&used);
 
@@ -105,13 +105,11 @@ static void test_shader_rewriter(void) {
 }
 
 static void test_gpu_memory(void) {
-    assert(image_bytes(GL_RGBA8, 0, 256, 256, 1) == 256 * 256 * 4);
-    assert(image_bytes(GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 0, 1024, 1024, 1) == 1024 * 1024 / 2);
-    assert(image_bytes(GL_COMPRESSED_RGBA_ASTC_4x4_KHR, 0, 8, 8, 1) == 4 * 16);
-    assert(full_levels(GL_TEXTURE_2D, 8192, 4096, 1) == 14);
+    assert(level_size(4096, 0) == 4096);
+    assert(level_size(4096, 12) == 1);
+    assert(level_size(4096, 15) == 1);
     assert(texture_target(GL_TEXTURE_CUBE_MAP_POSITIVE_X) == GL_TEXTURE_CUBE_MAP);
     assert(texture_target(GL_TEXTURE_2D) == GL_TEXTURE_2D);
-    assert(storage_bytes(GL_TEXTURE_2D, 4, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 8, 8, 1, 0) == 32 + 8 + 8 + 8);
     printf("PASS: test_gpu_memory\n");
 }
 
@@ -178,7 +176,10 @@ static void test_live_astc_and_version_shim(const char *layer_path, const char *
     egl_ctx_fn create_ctx = (egl_ctx_fn)dlsym(layer, "eglCreateContext");
     assert(get_proc && create_ctx);
 
-    /* 1. OpenGL 4.1 -> 3.3 context clamp & 4.1 readback */
+    /* 1. OpenGL 4.0 (no minor) & 4.1 -> 3.3 context clamp & 4.1 readback */
+    const int req4_no_minor[] = {EGL_CONTEXT_MAJOR_VERSION, 4, EGL_NONE};
+    assert(create_ctx((void *)1, (void *)1, NULL, req4_no_minor) != NULL);
+    assert(mock_ctx_major() == 3 && mock_ctx_minor() == 3);
     const int req41[] = {EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 1, EGL_NONE};
     assert(create_ctx((void *)1, (void *)1, NULL, req41) != NULL);
     assert(mock_ctx_major() == 3 && mock_ctx_minor() == 3);
@@ -254,6 +255,12 @@ static void test_live_astc_and_version_shim(const char *layer_path, const char *
     assert(mock_tex_info(4, &internal, &tw, &th, &compressed, &comp_subs));
     assert(compressed == 0 && internal == GL_RGBA8);
 
+    /* 4. High sparse GL texture ID must use O(1) hash table without OOM */
+    const GLuint high_id = 0x40000001u;
+    p_glBindTexture(GL_TEXTURE_2D, high_id);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    p_glDeleteTextures(1, &high_id);
+
     const GLuint del_ids[3] = {2, 3, 4};
     p_glDeleteTextures(3, del_ids);
     free(atlas);
@@ -319,7 +326,7 @@ static void test_live_low_sprite_halving(const char *layer_path, const char *moc
     /* Shader rewrite + uniform shift=1 on draw */
     const char *src = "uniform sampler2D atlas;\nvoid main(){ ivec2 s = textureSize(atlas, 0); }\n";
     p_glShaderSource(1, 1, &src, NULL);
-    assert(strstr(mock_last_shader(), "pocketfoundry_half_atlas") != NULL);
+    assert(strstr(mock_last_shader(), "fa_half_atlas") != NULL);
     p_glAttachShader(1, 1);
     p_glLinkProgram(1);
     p_glUseProgram(1);

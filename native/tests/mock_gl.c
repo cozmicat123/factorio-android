@@ -247,7 +247,7 @@ static void m_glUseProgram(GLuint prog) { (void)prog; }
 static GLint m_glGetUniformLocation(GLuint prog, const GLchar *name) {
     (void)prog;
     if (!strcmp(name, "atlas")) return 10;
-    if (!strcmp(name, "pocketfoundry_half_atlas")) return 11;
+    if (!strcmp(name, "fa_half_atlas")) return 11;
     return -1;
 }
 static void m_glGetUniformiv(GLuint prog, GLint loc, GLint *out) {

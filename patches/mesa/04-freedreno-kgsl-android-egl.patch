@@ -236,19 +236,6 @@ index b8b732c..6dc5ecd 100644
  
     unsigned err = __DRI_IMAGE_ERROR_SUCCESS;
     /* Allow a NULL error arg since many callers don't care. */
-diff --git a/src/loader/loader.c b/src/loader/loader.c
-index 50426eb..7f19fd9 100644
---- a/src/loader/loader.c
-+++ b/src/loader/loader.c
-@@ -305,7 +305,7 @@ bool
- loader_is_device_render_capable(int fd)
- {
-    drmDevicePtr dev_ptr;
--   bool ret;
-+   bool ret = true;
- 
-    if (drmGetDevice2(fd, 0, &dev_ptr) != 0)
-       return false;
 diff --git a/src/util/u_gralloc/u_gralloc_fallback.c b/src/util/u_gralloc/u_gralloc_fallback.c
 index 44fb32d..97fac1a 100644
 --- a/src/util/u_gralloc/u_gralloc_fallback.c

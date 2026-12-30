@@ -30,10 +30,6 @@ Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeClassifyGp
     JNIEnv *env, jclass cls, jstring jrenderer);
 
 JNIEXPORT jstring JNICALL
-Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeUnwrapAngleName(
-    JNIEnv *env, jclass cls, jstring jrenderer);
-
-JNIEXPORT jstring JNICALL
 Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeValidateDriverMeta(
     JNIEnv *env, jclass cls,
     jstring jname, jstring jlibName, jint schemaVersion, jint minApi, jstring jvendor,
@@ -177,17 +173,6 @@ Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeClassifyGp
     char buf[256];
     copy_jstring(env, jrenderer, buf, sizeof(buf));
     return (jint)fa_gpu_classify_vendor(buf);
-}
-
-JNIEXPORT jstring JNICALL
-Java_io_github_cozmicat123_factorio_core_runtime_FactorioNative_nativeUnwrapAngleName(
-    JNIEnv *env, jclass cls, jstring jrenderer) {
-    (void)cls;
-    char in_buf[256];
-    char out_buf[256];
-    copy_jstring(env, jrenderer, in_buf, sizeof(in_buf));
-    fa_gpu_unwrap_angle_name(in_buf, out_buf, sizeof(out_buf));
-    return (*env)->NewStringUTF(env, out_buf);
 }
 
 JNIEXPORT jstring JNICALL

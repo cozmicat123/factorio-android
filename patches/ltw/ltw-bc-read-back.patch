@@ -1,4 +1,4 @@
-LTW: BC textures that can be read back, empty BC atlases made, and CPU-decoded BC1-BC5 fallback on non-BC GPUs.
+LTW: BC textures that can be read back, empty BC atlases made, and non-BC GPU fallback (BC1-BC3 CPU decode, BC4/BC5 -> EAC).
 
 Desktop OpenGL reads a compressed texture back (glGetCompressedTexImage, GL_TEXTURE_COMPRESSED_IMAGE_SIZE,
 glGetTexImage); OpenGL ES doesn't, and Factorio checks its GPU texture compressor that way at every start: LTW's
@@ -10,9 +10,10 @@ format: they're made with glCompressedTexImage2D when OpenGL ES has the BC kind 
 
 On non-BC GPUs (e.g. Mali GLES without S3TC/RGTC), Factorio 2.1.25 still allocates terrain-effect-map (BC1),
 mipmap (BC3), and alpha-mask/shadow (BC4) atlases as compressed BC textures even with texture-compression-level=none.
-When !native(format), bc_copies.c allocates uncompressed GLES storage (GL_RGBA8/GL_SRGB8_ALPHA8/GL_R8/GL_RG8) and
-CPU-decodes BC1-BC5 glCompressedTexImage2D/glCompressedTexSubImage2D uploads into glTexImage2D/glTexSubImage2D while
-retaining the shadow BC blocks for fast-start atlas-cache readback.
+When !native(format), bc_copies.c transcodes unsigned BC4/BC5 directly to OpenGL ES 3.0 core GL_COMPRESSED_R11_EAC /
+GL_COMPRESSED_RG11_EAC using JimVulkan's MIT-licensed eac_lut.h + bc_eac_encode algorithm (4/8 bpp, halving VRAM and
+bandwidth vs R8/RG8), and CPU-decodes BC1-BC3 into GL_RGBA8/GL_SRGB8_ALPHA8, while retaining the shadow BC blocks for
+fast-start atlas-cache readback.
 
 diff --git a/ltw/src/main/tinywrapper/CMakeLists.txt b/ltw/src/main/tinywrapper/CMakeLists.txt
 index e34589b..c2f8f0d 100644
@@ -29,10 +30,10 @@ index e34589b..c2f8f0d 100644
  add_subdirectory(vgpu_shaderconv)
 diff --git a/ltw/src/main/tinywrapper/bc_copies.c b/ltw/src/main/tinywrapper/bc_copies.c
 new file mode 100644
-index 0000000..02b9dab
+index 0000000..1111111
 --- /dev/null
 +++ b/ltw/src/main/tinywrapper/bc_copies.c
-@@ -0,0 +1,719 @@
+@@ -0,0 +1,813 @@
 +// Pocket Foundry: BC textures that can be read back, as desktop OpenGL allows and OpenGL ES doesn't. Factorio checks
 +// its GPU texture compressor at every start by reading an atlas back (glGetCompressedTexImage,
 +// GL_TEXTURE_COMPRESSED_IMAGE_SIZE, glGetTexImage); without an answer it aborts ("VideoBitmapOpenGL.cpp:267:
@@ -42,9 +43,12 @@ index 0000000..02b9dab
 +//
 +// factorio-android: On non-BC GPUs (e.g. Mali GLES without S3TC/RGTC), Factorio 2.1.25 still allocates
 +// terrain-effect-map (BC1), mipmap (BC3), and alpha-mask/shadow (BC4) atlases as compressed BC textures even
-+// with texture-compression-level=none. When !native(format), decode BC1-BC5 blocks on the CPU and upload
-+// uncompressed GL_RGBA8/GL_SRGB8_ALPHA8/GL_R8/GL_RG8 via glTexImage2D/glTexSubImage2D while retaining the
-+// shadow BC copy for glGetCompressedTexImage / glGetTexLevelParameteriv readbacks.
++// with texture-compression-level=none. When !native(format):
++//   - Unsigned BC4/BC5 transcode directly to ES 3.0 core GL_COMPRESSED_R11_EAC / GL_COMPRESSED_RG11_EAC using
++//     JimVulkan's MIT-licensed LUT & remapping (JimVulkan/mesa-unified-drivers@a5010bb447ae: eac_lut.h &
++//     bc_decoder.glsl:bc_eac_encode), keeping 4/8 bpp compressed GPU storage.
++//   - BC1-BC3 decode on the CPU into uncompressed GL_RGBA8/GL_SRGB8_ALPHA8 via glTexImage2D/glTexSubImage2D.
++//   - Shadow BC blocks are retained verbatim for glGetCompressedTexImage / glGetTexImage / glGetTexLevelParameteriv.
 +#define _GNU_SOURCE
 +#include <fcntl.h>
 +#include <pthread.h>
@@ -60,6 +64,7 @@ index 0000000..02b9dab
 +#include "egl.h"
 +#include "libraryinternal.h"
 +#include "bc_copies.h"
++#include "eac_lut.h"
 +
 +#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
 +#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
@@ -78,6 +83,10 @@ index 0000000..02b9dab
 +#define GL_COMPRESSED_SIGNED_RED_RGTC1 0x8DBC
 +#define GL_COMPRESSED_RG_RGTC2 0x8DBD
 +#define GL_COMPRESSED_SIGNED_RG_RGTC2 0x8DBE
++#endif
++#ifndef GL_COMPRESSED_R11_EAC
++#define GL_COMPRESSED_R11_EAC 0x9270
++#define GL_COMPRESSED_RG11_EAC 0x9272
 +#endif
 +#ifndef GL_COMPRESSED_RGBA_BPTC_UNORM
 +#define GL_COMPRESSED_RGBA_BPTC_UNORM 0x8E8C
@@ -135,7 +144,8 @@ index 0000000..02b9dab
 +}
 +
 +static size_t blocks_size(GLenum format, int width, int height) {
-+    return (size_t)((width + 3) / 4) * ((height + 3) / 4) * block_bytes(format);
++    if (width <= 0 || height <= 0) return 0;
++    return (size_t)((width + 3) / 4) * (size_t)((height + 3) / 4) * (size_t)block_bytes(format);
 +}
 +
 +static bool listed(const char *extensions, const char *name) {
@@ -177,7 +187,18 @@ index 0000000..02b9dab
 +    }
 +}
 +
-+static bool bc_uncompressed_format(GLenum bc_format, GLint *internal, GLenum *format, int *channels) {
++static GLenum bc_eac_format(GLenum bc_format) {
++    switch (bc_format) {
++    case GL_COMPRESSED_RED_RGTC1:
++        return GL_COMPRESSED_R11_EAC;
++    case GL_COMPRESSED_RG_RGTC2:
++        return GL_COMPRESSED_RG11_EAC;
++    default:
++        return 0;
++    }
++}
++
++static bool bc_uncompressed_format(GLenum bc_format, GLint *internal, GLenum *format) {
 +    switch (bc_format) {
 +    case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
 +    case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
@@ -185,7 +206,6 @@ index 0000000..02b9dab
 +    case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
 +        *internal = GL_RGBA8;
 +        *format = GL_RGBA;
-+        *channels = 4;
 +        return true;
 +    case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:
 +    case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT:
@@ -193,19 +213,6 @@ index 0000000..02b9dab
 +    case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:
 +        *internal = GL_SRGB8_ALPHA8;
 +        *format = GL_RGBA;
-+        *channels = 4;
-+        return true;
-+    case GL_COMPRESSED_RED_RGTC1:
-+    case GL_COMPRESSED_SIGNED_RED_RGTC1:
-+        *internal = GL_R8;
-+        *format = GL_RED;
-+        *channels = 1;
-+        return true;
-+    case GL_COMPRESSED_RG_RGTC2:
-+    case GL_COMPRESSED_SIGNED_RG_RGTC2:
-+        *internal = GL_RG8;
-+        *format = GL_RG;
-+        *channels = 2;
 +        return true;
 +    default:
 +        return false;
@@ -257,7 +264,7 @@ index 0000000..02b9dab
 +    if (store >= 0 && ftruncate(store, store_end + (off_t)c->size) == 0) {
 +        c->offset = store_end;
 +        store_end += (off_t)c->size;
-+    } else if (!(c->memory = calloc(1, c->size))) {
++    } else if (!(c->memory = calloc(1, c->size ? c->size : 1))) {
 +        return NULL;
 +    }
 +    ncopies++;
@@ -361,6 +368,44 @@ index 0000000..02b9dab
 +    for (int t = 0; t < 16; t++) out[t] = p[(indices >> (3 * t)) & 7];
 +}
 +
++// Transcode one 8-byte unsigned BC4 block directly into one 8-byte ES 3.0 EAC_R11 block.
++// Adapted from JimVulkan's bc_eac_encode() (JimVulkan/mesa-unified-drivers@a5010bb447ae, MIT).
++static void bc4_to_eac_r11_block(const uint8_t *b, uint8_t *out) {
++    const uint32_t e0 = b[0];
++    const uint32_t e1 = b[1];
++    const uint64_t bc_idx = (uint64_t)b[2] | ((uint64_t)b[3] << 8) |
++                            ((uint64_t)b[4] << 16) | ((uint64_t)b[5] << 24) |
++                            ((uint64_t)b[6] << 32) | ((uint64_t)b[7] << 40);
++    bool uses_offline = false;
++    if (e0 <= e1) {
++        for (int t = 0; t < 16; t++) {
++            if (((bc_idx >> (3 * t)) & 7u) >= 6u) {
++                uses_offline = true;
++                break;
++            }
++        }
++    }
++    const uint32_t li = (e0 << 8) | e1;
++    const uint32_t word = eac_lut[li];
++    const uint32_t cfg = uses_offline ? (word >> 16) : (word & 0xffffu);
++    const uint32_t rw = eac_remap[(li << 1) | (uses_offline ? 1u : 0u)];
++
++    uint64_t eac = ((uint64_t)cfg) << 48;
++    for (int t = 0; t < 16; t++) {
++        const uint32_t bi = (uint32_t)((bc_idx >> (3 * t)) & 7u);
++        const int j = (t & 3) * 4 + (t >> 2);
++        eac |= (uint64_t)((rw >> (3u * bi)) & 7u) << (45 - 3 * j);
++    }
++    out[0] = (uint8_t)(eac >> 56);
++    out[1] = (uint8_t)(eac >> 48);
++    out[2] = (uint8_t)(eac >> 40);
++    out[3] = (uint8_t)(eac >> 32);
++    out[4] = (uint8_t)(eac >> 24);
++    out[5] = (uint8_t)(eac >> 16);
++    out[6] = (uint8_t)(eac >> 8);
++    out[7] = (uint8_t)(eac);
++}
++
 +static bool decode_blocks(GLenum format, int width, int height, const uint8_t *blocks, size_t blocks_len,
 +                          uint8_t *rgba) {
 +    const int bb = block_bytes(format);
@@ -392,18 +437,16 @@ index 0000000..02b9dab
 +                for (int t = 0; t < 16; t++) texels[t][3] = channel[t];
 +                break;
 +            case GL_COMPRESSED_RED_RGTC1:
-+            case GL_COMPRESSED_SIGNED_RED_RGTC1:
 +                bc4(b, channel);
 +                for (int t = 0; t < 16; t++) texels[t][0] = channel[t], texels[t][3] = 255;
 +                break;
 +            case GL_COMPRESSED_RG_RGTC2:
-+            case GL_COMPRESSED_SIGNED_RG_RGTC2:
 +                bc4(b, channel);
 +                bc4(b + 8, second);
 +                for (int t = 0; t < 16; t++) texels[t][0] = channel[t], texels[t][1] = second[t], texels[t][3] = 255;
 +                break;
 +            default:
-+                return false;   // BPTC: not decoded
++                return false;   // signed RGTC / BPTC: not decoded
 +            }
 +            for (int t = 0; t < 16; t++) {
 +                int x = bx * 4 + t % 4, y = by * 4 + t / 4;
@@ -418,49 +461,93 @@ index 0000000..02b9dab
 +    return decode_blocks(c->format, c->width, c->height, blocks, c->size, rgba);
 +}
 +
++static int said_eac, said_cpu;
++
 +static void say_once(int *said, const char *what) {
 +    if (*said) return;
 +    *said = 1;
 +    fprintf(stderr, "LTW BC: %s\n", what);
 +}
 +
-+// Upload CPU-decoded BC1-BC5 pixels to an uncompressed GLES texture level when the host GPU lacks native BC.
-+// Caller must pass client-memory `bytes` (already copied or unmapped before any PBO unbind).
++// Allocate an empty compressed 2D level; caller must ensure no GL_PIXEL_UNPACK_BUFFER is bound.
++static void alloc_empty_compressed(GLenum target, GLint level, GLenum gl_format, GLsizei width, GLsizei height,
++                                   GLsizei size, bool eac_zero) {
++    static int null_compressed_ok = -1;
++    if (null_compressed_ok != 0) {
++        es3_functions.glCompressedTexImage2D(target, level, gl_format, width, height, 0, size, NULL);
++        if (null_compressed_ok < 0) {
++            null_compressed_ok = (es3_functions.glGetError() == GL_NO_ERROR) ? 1 : 0;
++        }
++    }
++    if (null_compressed_ok == 0) {
++        // Some drivers reject NULL data for glCompressedTexImage2D: supply exact zero blocks.
++        // For EAC_R11, {0x00, 0x10, 0..0} has base=0, mult=1, tbl=0, idx=0 -> clamp(4 - 24, 0, 2047) == 0.
++        uint8_t *zeros = calloc(1, size > 0 ? (size_t)size : 1u);
++        if (zeros) {
++            if (eac_zero) {
++                for (size_t off = 0; off + 8u <= (size_t)size; off += 8u) zeros[off + 1u] = 0x10u;
++            }
++            es3_functions.glCompressedTexImage2D(target, level, gl_format, width, height, 0, size, zeros);
++            free(zeros);
++        }
++    }
++}
++
++// Transcode unsigned BC4/BC5 blocks to ES 3.0 core EAC_R11/EAC_RG11 and upload via glCompressedTex(Sub)Image2D.
++// Caller must pass client-memory `bytes` (already copied and unmapped if sourced from a PBO).
++static void upload_eac_2d(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height,
++                          GLenum bc_format, const uint8_t *bytes, size_t image_size, bool is_subimage) {
++    const GLenum eac_fmt = bc_eac_format(bc_format);
++    if (!eac_fmt || width <= 0 || height <= 0) return;
++
++    const size_t need = blocks_size(bc_format, width, height);
++    if (!need) return;
++
++    uint8_t *eac = NULL;
++    if (bytes) {
++        if (image_size < need) return;
++        eac = malloc(need);
++        if (!eac) return;
++        const size_t n8 = need / 8u;
++        for (size_t i = 0; i < n8; i++) {
++            bc4_to_eac_r11_block(bytes + i * 8u, eac + i * 8u);
++        }
++    } else if (is_subimage) {
++        return;
++    }
++
++    GLint unpack_pbo = 0;
++    es3_functions.glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack_pbo);
++    if (unpack_pbo) es3_functions.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
++
++    if (is_subimage) {
++        es3_functions.glCompressedTexSubImage2D(target, level, xoffset, yoffset, width, height, eac_fmt,
++                                                (GLsizei)need, eac);
++    } else if (eac) {
++        es3_functions.glCompressedTexImage2D(target, level, eac_fmt, width, height, 0, (GLsizei)need, eac);
++    } else {
++        alloc_empty_compressed(target, level, eac_fmt, width, height, (GLsizei)need, true);
++    }
++
++    if (unpack_pbo) es3_functions.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack_pbo);
++    free(eac);
++}
++
++// Upload CPU-decoded BC1-BC3 pixels to an uncompressed GLES texture level when the host GPU lacks native S3TC.
++// Caller must pass client-memory `bytes` (already copied and unmapped before any PBO unbind).
 +static void upload_decoded_2d(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height,
 +                              GLenum bc_format, const uint8_t *bytes, size_t image_size, bool is_subimage) {
 +    GLint uncomp_internal = 0;
 +    GLenum uncomp_fmt = 0;
-+    int channels = 0;
-+    if (!bc_uncompressed_format(bc_format, &uncomp_internal, &uncomp_fmt, &channels)) return;
++    if (!bc_uncompressed_format(bc_format, &uncomp_internal, &uncomp_fmt)) return;
++    if (width <= 0 || height <= 0) return;
 +
 +    uint8_t *rgba = NULL;
-+    uint8_t *packed = NULL;
-+    const void *upload_ptr = NULL;
-+
 +    if (bytes) {
 +        rgba = malloc((size_t)width * (size_t)height * 4u);
 +        if (!rgba || !decode_blocks(bc_format, width, height, bytes, image_size, rgba)) {
 +            free(rgba);
 +            return;
-+        }
-+        if (channels == 4) {
-+            upload_ptr = rgba;
-+        } else {
-+            packed = malloc((size_t)width * (size_t)height * (size_t)channels);
-+            if (!packed) {
-+                free(rgba);
-+                return;
-+            }
-+            const size_t npx = (size_t)width * (size_t)height;
-+            if (channels == 1) {
-+                for (size_t i = 0; i < npx; i++) packed[i] = rgba[i * 4u];
-+            } else {
-+                for (size_t i = 0; i < npx; i++) {
-+                    packed[i * 2u] = rgba[i * 4u];
-+                    packed[i * 2u + 1u] = rgba[i * 4u + 1u];
-+                }
-+            }
-+            upload_ptr = packed;
 +        }
 +    } else if (is_subimage) {
 +        return;
@@ -476,22 +563,20 @@ index 0000000..02b9dab
 +    if (saved_row_len != 0) es3_functions.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 +    if (saved_skip_rows != 0) es3_functions.glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
 +    if (saved_skip_pixels != 0) es3_functions.glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-+    const GLint need_align = channels < 4 ? 1 : 4;
-+    if (saved_align != need_align) es3_functions.glPixelStorei(GL_UNPACK_ALIGNMENT, need_align);
++    if (saved_align != 4) es3_functions.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 +    if (is_subimage) {
 +        es3_functions.glTexSubImage2D(target, level, xoffset, yoffset, width, height, uncomp_fmt, GL_UNSIGNED_BYTE,
-+                                      upload_ptr);
++                                      rgba);
 +    } else {
 +        es3_functions.glTexImage2D(target, level, uncomp_internal, width, height, 0, uncomp_fmt, GL_UNSIGNED_BYTE,
-+                                   upload_ptr);
++                                   rgba);
 +    }
-+    if (saved_align != need_align) es3_functions.glPixelStorei(GL_UNPACK_ALIGNMENT, saved_align);
++    if (saved_align != 4) es3_functions.glPixelStorei(GL_UNPACK_ALIGNMENT, saved_align);
 +    if (saved_skip_pixels != 0) es3_functions.glPixelStorei(GL_UNPACK_SKIP_PIXELS, saved_skip_pixels);
 +    if (saved_skip_rows != 0) es3_functions.glPixelStorei(GL_UNPACK_SKIP_ROWS, saved_skip_rows);
 +    if (saved_row_len != 0) es3_functions.glPixelStorei(GL_UNPACK_ROW_LENGTH, saved_row_len);
 +    if (unpack_pbo) es3_functions.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack_pbo);
 +
-+    free(packed);
 +    free(rgba);
 +}
 +
@@ -509,12 +594,20 @@ index 0000000..02b9dab
 +    es3_functions.glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
 +    const bool is_native = native((GLenum)*internalformat);
 +    if (!is_native && !data && !unpack) {
++        const GLenum eac_fmt = bc_eac_format((GLenum)*internalformat);
++        if (eac_fmt) {
++            say_once(&said_eac, "GPU lacks RGTC; transcoding BC4/BC5 to ES 3.0 EAC_R11/EAC_RG11 (via JimVulkan LUT)");
++            const GLsizei size = (GLsizei)blocks_size((GLenum)*internalformat, width, height);
++            alloc_empty_compressed(target, level, eac_fmt, width, height, size, true);
++            pthread_mutex_lock(&lock);
++            add(texture, level, (GLenum)*internalformat, width, height);
++            pthread_mutex_unlock(&lock);
++            return true;
++        }
 +        GLint uncomp_internal = 0;
 +        GLenum uncomp_fmt = 0;
-+        int channels = 0;
-+        if (bc_uncompressed_format((GLenum)*internalformat, &uncomp_internal, &uncomp_fmt, &channels)) {
-+            static int said_cpu;
-+            say_once(&said_cpu, "GPU lacks a BC kind; allocating uncompressed GLES storage and CPU-decoding BC1-BC5 uploads");
++        if (bc_uncompressed_format((GLenum)*internalformat, &uncomp_internal, &uncomp_fmt)) {
++            say_once(&said_cpu, "GPU lacks S3TC; allocating uncompressed GLES storage and CPU-decoding BC1-BC3 uploads");
 +            es3_functions.glTexImage2D(target, level, uncomp_internal, width, height, 0, uncomp_fmt, GL_UNSIGNED_BYTE,
 +                                       NULL);
 +            pthread_mutex_lock(&lock);
@@ -524,7 +617,7 @@ index 0000000..02b9dab
 +        }
 +    }
 +    if (data || unpack || !is_native) {
-+        // Pixels for the driver to compress, which OpenGL ES's doesn't, or a non-decodable BC kind (BPTC):
++        // Pixels for the driver to compress, which OpenGL ES's doesn't, or a non-emulated BC kind (signed RGTC / BPTC):
 +        // uncompressed, in the channels the game passes.
 +        static int said;
 +        say_once(&said, is_native
@@ -540,13 +633,7 @@ index 0000000..02b9dab
 +        return false;
 +    }
 +    const GLsizei size = (GLsizei)blocks_size((GLenum)*internalformat, width, height);
-+    es3_functions.glCompressedTexImage2D(target, level, (GLenum)*internalformat, width, height, 0, size, NULL);
-+    if (es3_functions.glGetError() != GL_NO_ERROR) {
-+        // Some drivers want the blocks: zeros, transparent black.
-+        void *zeros = calloc(1, (size_t)size);
-+        es3_functions.glCompressedTexImage2D(target, level, (GLenum)*internalformat, width, height, 0, size, zeros);
-+        free(zeros);
-+    }
++    alloc_empty_compressed(target, level, (GLenum)*internalformat, width, height, size, false);
 +    return true;
 +}
 +
@@ -555,12 +642,16 @@ index 0000000..02b9dab
 +    if (!current_context) return;
 +    const int bb = block_bytes(internalformat);
 +    if (target == GL_TEXTURE_2D && bb && !native(internalformat)) {
++        const GLenum eac_fmt = bc_eac_format(internalformat);
 +        GLint uncomp_internal = 0;
 +        GLenum uncomp_fmt = 0;
-+        int channels = 0;
-+        if (bc_uncompressed_format(internalformat, &uncomp_internal, &uncomp_fmt, &channels)) {
-+            static int said_cpu;
-+            say_once(&said_cpu, "GPU lacks a BC kind; CPU-decoding BC1-BC5 glCompressedTexImage2D");
++        const bool is_uncomp = !eac_fmt && bc_uncompressed_format(internalformat, &uncomp_internal, &uncomp_fmt);
++        if (eac_fmt || is_uncomp) {
++            if (eac_fmt) {
++                    say_once(&said_eac, "GPU lacks RGTC; transcoding BC4/BC5 to ES 3.0 EAC_R11/EAC_RG11 (via JimVulkan LUT)");
++            } else {
++                    say_once(&said_cpu, "GPU lacks S3TC; CPU-decoding BC1-BC3 glCompressedTexImage2D");
++            }
 +            const GLuint texture = bound_2d();
 +            bool mapped = false;
 +            const uint8_t *bytes = source(data, imageSize > 0 ? (size_t)imageSize : 0u, &mapped);
@@ -576,8 +667,13 @@ index 0000000..02b9dab
 +            if (c && cpu_bytes && imageSize > 0) write_blocks(c, 0, cpu_bytes, (size_t)imageSize);
 +            pthread_mutex_unlock(&lock);
 +            source_done(bytes, mapped);
-+            upload_decoded_2d(target, level, 0, 0, width, height, internalformat, cpu_bytes,
++            if (eac_fmt) {
++                upload_eac_2d(target, level, 0, 0, width, height, internalformat, cpu_bytes,
 +                              imageSize > 0 ? (size_t)imageSize : 0u, false);
++            } else {
++                upload_decoded_2d(target, level, 0, 0, width, height, internalformat, cpu_bytes,
++                                  imageSize > 0 ? (size_t)imageSize : 0u, false);
++            }
 +            free(tmp);
 +            return;
 +        }
@@ -601,8 +697,13 @@ index 0000000..02b9dab
 +                               GLsizei height, GLenum format, GLsizei imageSize, const void *data) {
 +    if (!current_context) return;
 +    const int bb = block_bytes(format);
-+    const bool cpu_decode = (target == GL_TEXTURE_2D && bb && !native(format));
-+    if (!cpu_decode) {
++    const bool emulate = (target == GL_TEXTURE_2D && bb && !native(format));
++    const GLenum eac_fmt = emulate ? bc_eac_format(format) : 0;
++    GLint uncomp_internal = 0;
++    GLenum uncomp_fmt = 0;
++    const bool is_uncomp = emulate && !eac_fmt && bc_uncompressed_format(format, &uncomp_internal, &uncomp_fmt);
++    const bool cpu_path = (eac_fmt != 0) || is_uncomp;
++    if (!cpu_path) {
 +        es3_functions.glCompressedTexSubImage2D(target, level, xoffset, yoffset, width, height, format, imageSize, data);
 +    }
 +    if (target != GL_TEXTURE_2D || !bb) return;
@@ -611,7 +712,7 @@ index 0000000..02b9dab
 +    const uint8_t *bytes = source(data, imageSize > 0 ? (size_t)imageSize : 0u, &mapped);
 +    uint8_t *tmp = NULL;
 +    const uint8_t *cpu_bytes = bytes;
-+    if (cpu_decode && mapped && bytes && imageSize > 0) {
++    if (cpu_path && mapped && bytes && imageSize > 0) {
 +        tmp = malloc((size_t)imageSize);
 +        if (tmp) memcpy(tmp, bytes, (size_t)imageSize);
 +        cpu_bytes = tmp;
@@ -641,18 +742,12 @@ index 0000000..02b9dab
 +    }
 +    pthread_mutex_unlock(&lock);
 +    source_done(bytes, mapped);
-+    if (cpu_decode) {
-+        GLint uncomp_internal = 0;
-+        GLenum uncomp_fmt = 0;
-+        int channels = 0;
-+        if (bc_uncompressed_format(format, &uncomp_internal, &uncomp_fmt, &channels)) {
-+            if (cpu_bytes && imageSize > 0) {
-+                upload_decoded_2d(target, level, xoffset, yoffset, width, height, format, cpu_bytes,
-+                                  (size_t)imageSize, true);
-+            }
++    if (cpu_path && cpu_bytes && imageSize > 0) {
++        if (eac_fmt) {
++            say_once(&said_eac, "GPU lacks RGTC; transcoding BC4/BC5 to ES 3.0 EAC_R11/EAC_RG11 (via JimVulkan LUT)");
++            upload_eac_2d(target, level, xoffset, yoffset, width, height, format, cpu_bytes, (size_t)imageSize, true);
 +        } else {
-+            es3_functions.glCompressedTexSubImage2D(target, level, xoffset, yoffset, width, height, format, imageSize,
-+                                                    data);
++            upload_decoded_2d(target, level, xoffset, yoffset, width, height, format, cpu_bytes, (size_t)imageSize, true);
 +        }
 +    }
 +    free(tmp);

@@ -42,6 +42,8 @@ set(MI_BUILD_OBJECT OFF CACHE BOOL "" FORCE)
 set(MI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(MI_INSTALL_TOPLEVEL OFF CACHE BOOL "" FORCE)
 set(MI_OPT_ARCH OFF CACHE BOOL "" FORCE)
+set(MI_STATS OFF CACHE BOOL "" FORCE)
+set(MI_PROFILE OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/mimalloc)
 
 # ---------------------------------------------------------------------------
@@ -143,7 +145,7 @@ target_include_directories(factorio_gl_layer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/MojoSDL/include"
 )
 target_compile_options(factorio_gl_layer PRIVATE
-    -Wall -Wextra -Wshadow -Werror
+    ${FA_STRICT_C_FLAGS}
 )
 target_link_libraries(factorio_gl_layer PRIVATE astcenc_core dl m)
 if(NOT ANDROID)
@@ -183,7 +185,10 @@ if(FACTORIO_BUILD_CLI)
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/MojoSDL/include"
         )
         target_compile_options(fa-${tool} PRIVATE ${FA_STRICT_C_FLAGS})
-        target_link_libraries(fa-${tool} PRIVATE factorio_gpu_gating dl m)
+        target_link_libraries(fa-${tool} PRIVATE dl m)
+        if(tool STREQUAL "drivercheck")
+            target_link_libraries(fa-${tool} PRIVATE factorio_gpu_gating)
+        endif()
         if(FACTORIO_BUILD_MOJOSDL)
             target_compile_definitions(fa-${tool} PRIVATE FA_HAS_MOJOEXEC=1)
             target_link_libraries(fa-${tool} PRIVATE mojoexec)
