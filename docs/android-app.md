@@ -37,7 +37,7 @@ Last Verified: 2026-12-30 | Repo Pin: `9e04e65`
   - [x] `Settings.kt:39-93,152-171`: Switched cross-process writes to `edit(commit = true)`.
   - [x] `Http.kt` & `Util.kt`: Removed dead `Http.post()` and dead `JSONArray.strings()`.
   - [x] `FactorioNative.java` & `factorio_jni.c`: Dropped unused duplicate `nativeUnwrapAngleName` JNI wrapper (`Gpu.kt:28-36` owns pure-Kotlin ANGLE unwrapping).
-  - [ ] `DriverProbe.kt:159-160`: Recalibrate `SPEED_GAME_SHARE = 0.28` / `SPEED_ENOUGH = 0.5` against live OP12 + Mali-G57 (`LXX507`) FPS during Phase 2B hardware verification.
+  - [ ] `DriverProbe.kt:159-160`: Recalibrate `SPEED_GAME_SHARE = 0.28` / `SPEED_ENOUGH = 0.5` against live OP12 + Mali-G57 (`LXX507`) FPS during Phase 3B on-device APK verification.
   - [x] `DriverProbe.parseRenderer` & `GL_CUSTOM` `.zip` import: Verified live on OP12 `f69dcfe` APK (3 Turnip zips, `kgsl`, `ltw`, `zink-system` gated, `mobileglues-glcustom.zip` imported & probed cleanly).
 - **Phase 3B (`feat/phase3b-mojo-ui` — full UI replacement):**
   - Add GPU-detected external driver catalog options (`Panfrost` for Mali once fixed, `RadeonSI` for Xclipse; no `MobileGlues`) and an optional Vulkan-1.1+-gated `ANGLE` control (system toggle if present, external download button if absent, feeding `GLESProvider` under `LTW`).

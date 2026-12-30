@@ -3,7 +3,7 @@
 # Reuse VERIFIED (pin: <id>) entries unless the pin changed or live output conflicts.
 # Organize by current state/subsystem (never append chronological phase logs); replace superseded facts in place when pinned facts, boundaries, build steps, or paths change.
 
-Last Verified: 2026-12-30 | Head/Pin: `9e04e65` (branch `audit/phase2b-hardening`, PR #1)
+Last Verified: 2026-12-30 | Head/Pin: `main@da050ed` (code pin `9e04e65`, PR #1 merged)
 
 ## 1. Global Ground Truth (`VERIFIED`)
 - **Target / Environment (`pin: 48015f9`):** Public target is unrooted Android `arm64-v8a` (`minSdk 29`, `targetSdk 34`, `compileSdk 36`; Adreno, Mali, PowerVR, Xclipse) with zero `proot`/VM/X11/`libhybris` and zero telemetry. Dev machine: OnePlus 12 (`CPH2573`), Android 17 (`SDK 37`), kernel `6.1.177`, unrooted (`u:r:untrusted_app_27`), `/dev/kgsl-3d0` `crw-rw-rw-`, `/system/bin/linker64`, Termux tools (`gh`, `git`, `curl`, `python3`, `readelf`, `patchelf`, `objdump`, `nm`, `tar`, `xz`, `unzip`, `clang`, `clang-tidy`, `cmake`, `ninja`; `file`/`shellcheck` absent locally, run in CI), zero-daemon `wadb` v2 (`MANAGE_DEBUGGING` is `signature|privileged` on SDK 37).
