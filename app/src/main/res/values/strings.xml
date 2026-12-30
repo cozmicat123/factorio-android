@@ -56,7 +56,7 @@
     <string name="driver_config_use">Use</string>
     <string name="driver_config_already_used">In use</string>
     <string name="preference_vulkan_driver_system_title">Use system Vulkan driver</string>
-    <string name="preference_vulkan_driver_system_description">Use the device's built-in Vulkan driver for Zink instead of a custom driver.</string>
+    <string name="preference_vulkan_driver_system_description">Use the device\'s built-in Vulkan driver for Zink instead of a custom driver.</string>
     <string name="preference_use_angle_title">Use ANGLE</string>
     <string name="preference_use_angle_description">Run LTW on top of ANGLE (Vulkan) instead of the native OpenGL ES driver.</string>
     <string name="preference_download_angle_title">Download ANGLE</string>
@@ -64,7 +64,7 @@
     <string name="preference_remove_angle_title">Remove downloaded ANGLE</string>
     <string name="preference_remove_angle_description">Delete the downloaded ANGLE libraries from app storage.</string>
     <string name="mcl_setting_title_resolution_scaler">Resolution Scaler</string>
-    <string name="mcl_setting_subtitle_resolution_scaler">Scale internal game resolution (50%–100%).</string>
+    <string name="mcl_setting_subtitle_resolution_scaler" formatted="false">Scale internal game resolution (50%–100%).</string>
     <string name="preference_sprite_quality_title">Sprite quality</string>
     <string name="preference_light_graphics_title">Light graphics</string>
     <string name="preference_light_graphics_summary">Disable smoke, clouds, fog, decoratives, and extra shadows for higher FPS.</string>
