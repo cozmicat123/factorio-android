@@ -25,10 +25,16 @@ import io.github.cozmicat123.factorio.ui.mojo.ProgressLayout
 
 class DriverConfigDialog(
     private val launcher: LauncherActivity,
+    private val isHostActive: () -> Boolean,
+    private val onPickZip: () -> Unit,
     private val onChanged: () -> Unit,
 ) : PackageSelector() {
-    private val paths = Paths(launcher)
-    private val settings = Settings(launcher)
+    private val appCtx = launcher.applicationContext
+    private val paths = Paths(appCtx)
+    private val settings = Settings(appCtx)
+
+    private fun hostAlive(): Boolean =
+        isHostActive() && !launcher.isFinishing && !launcher.isDestroyed
 
     override fun getTitleRes(): Int = R.string.driver_config_title
     override fun getPositiveButtonText(): Int = R.string.driver_config_import
@@ -44,21 +50,21 @@ class DriverConfigDialog(
     }
 
     override fun onPositive(context: Context, unusedLauncher: ActivityResultLauncher<Any>?) {
-        if (!ProgressLayout.ensureNoOngoingTasks(launcher)) return
+        if (!ProgressLayout.ensureNoOngoingTasks(appCtx)) return
         val vendor = launcher.deviceVendor()
         val sources = DriverCatalog.sourcesFor(vendor)
         val labels = ArrayList<String>().apply {
-            add("Import driver archive (.zip)")
+            add("Import .zip archive")
             for (src in sources) {
                 add("Download ${src.name}")
             }
         }.toTypedArray()
 
         AlertDialog.Builder(launcher)
-            .setTitle("Add graphics driver")
+            .setTitle("Add driver")
             .setItems(labels) { _, which ->
                 if (which == 0) {
-                    launcher.pickDriverZip { uri -> importZip(uri) }
+                    onPickZip()
                 } else {
                     downloadSource(sources[which - 1])
                 }
@@ -67,30 +73,34 @@ class DriverConfigDialog(
             .show()
     }
 
-    private fun importZip(uri: Uri) {
+    fun importZip(uri: Uri) {
+        val vendor = launcher.deviceVendor()
         ProgressLayout.setProgress(ProgressLayout.DRIVER_INSTALL, 0, "Importing driver…")
         background("import-driver", {
-            DriverStore.importFromUri(launcher, uri, launcher.deviceVendor())
+            DriverStore.importFromUri(appCtx, uri, vendor)
         }) { res ->
             ProgressLayout.clearProgress(ProgressLayout.DRIVER_INSTALL)
             res.onSuccess { drv ->
                 selectDriver(drv)
                 LauncherLog.write(paths.launcherLog, "Imported driver: ${drv.name} (${drv.kind.id})")
-                Toast.makeText(launcher, "Installed ${drv.name}", Toast.LENGTH_SHORT).show()
-                onChanged()
-                show()
+                Toast.makeText(appCtx, "Installed ${drv.name}", Toast.LENGTH_SHORT).show()
+                if (hostAlive()) {
+                    onChanged()
+                    show()
+                }
             }.onFailure { err ->
-                Toast.makeText(launcher, err.message ?: "Driver import failed", Toast.LENGTH_LONG).show()
+                Toast.makeText(appCtx, err.message ?: "Driver import failed", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun downloadSource(src: DriverCatalog.Source) {
+        val vendor = launcher.deviceVendor()
         ProgressLayout.setProgress(ProgressLayout.DRIVER_INSTALL, 0, "Checking ${src.name}…")
         background("dl-driver", {
             val rel = DriverCatalog.resolveLatest(src)
             ProgressLayout.setProgress(ProgressLayout.DRIVER_INSTALL, 5, "Downloading ${rel.assetName}…")
-            DriverStore.downloadAndInstall(paths, rel, launcher.deviceVendor()) { pct ->
+            DriverStore.downloadAndInstall(paths, rel, vendor) { pct ->
                 ProgressLayout.setProgress(ProgressLayout.DRIVER_INSTALL, pct, "Downloading ${src.name}: $pct%")
             }
         }) { res ->
@@ -98,11 +108,13 @@ class DriverConfigDialog(
             res.onSuccess { drv ->
                 selectDriver(drv)
                 LauncherLog.write(paths.launcherLog, "Downloaded driver: ${drv.name} (${drv.releaseTag})")
-                Toast.makeText(launcher, "Installed ${drv.name}", Toast.LENGTH_SHORT).show()
-                onChanged()
-                show()
+                Toast.makeText(appCtx, "Installed ${drv.name}", Toast.LENGTH_SHORT).show()
+                if (hostAlive()) {
+                    onChanged()
+                    show()
+                }
             }.onFailure { err ->
-                Toast.makeText(launcher, err.message ?: "Download failed", Toast.LENGTH_LONG).show()
+                Toast.makeText(appCtx, err.message ?: "Download failed", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -118,22 +130,29 @@ class DriverConfigDialog(
         val src = DriverCatalog.SOURCES.firstOrNull { it.id == drv.sourceId }
         val info = buildString {
             append("Type: ").append(if (drv.kind == DriverStore.DriverKind.OPENGL) "OpenGL / EGL" else "Vulkan (Zink)")
-            if (drv.version.isNotBlank()) append("\nVersion: ").append(drv.version)
-            if (drv.releaseTag.isNotBlank()) append("\nRelease: ").append(drv.releaseTag)
-            append("\nLibrary: ").append(drv.libraryName)
+            if (drv.version.isNotBlank()) append("
+Version: ").append(drv.version)
+            if (drv.releaseTag.isNotBlank()) append("
+Release: ").append(drv.releaseTag)
+            append("
+Library: ").append(drv.libraryName)
             if (rec != null) {
-                append("\nLast check: ").append(rec.brief)
-                if (rec.renderer.isNotBlank()) append("\nRenderer: ").append(rec.renderer)
-                if (rec.speed.isNotEmpty()) append("\nSpeed: ").append(rec.speedSummary())
+                append("
+Last check: ").append(rec.brief)
+                if (rec.renderer.isNotBlank()) append("
+Renderer: ").append(rec.renderer)
+                if (rec.speed.isNotEmpty()) append("
+Speed: ").append(rec.speedSummary())
             }
             val opts = settings.driverOptions(key)
-            if (opts.isNotBlank()) append("\nEnv options: ").append(opts)
+            if (opts.isNotBlank()) append("
+Env: ").append(opts)
         }
         AlertDialog.Builder(launcher)
             .setTitle(drv.name)
             .setMessage(info)
             .setPositiveButton("Test") { _, _ -> runCheckForDriver(drv) }
-            .setNeutralButton("Env options") { _, _ -> editDriverOptions(drv, key) }
+            .setNeutralButton("Env") { _, _ -> editDriverOptions(drv, key) }
             .apply {
                 if (src != null) setNegativeButton("Update") { _, _ -> downloadSource(src) }
                 else setNegativeButton(android.R.string.ok, null)
@@ -144,41 +163,45 @@ class DriverConfigDialog(
     private fun editDriverOptions(drv: DriverStore.InstalledDriver, key: String) {
         val input = EditText(launcher).apply {
             setSingleLine(true)
-            hint = "NAME=value …"
+            hint = "KEY=value …"
             setText(settings.driverOptions(key))
         }
         AlertDialog.Builder(launcher)
-            .setTitle("${drv.name} env options")
+            .setTitle("${drv.name} env")
             .setView(input)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 settings.setDriverOptions(key, input.text.toString())
-                onChanged()
+                if (hostAlive()) onChanged()
             }
             .setNeutralButton("Clear") { _, _ ->
                 settings.setDriverOptions(key, "")
-                onChanged()
+                if (hostAlive()) onChanged()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
     private fun runCheckForDriver(drv: DriverStore.InstalledDriver) {
-        if (!ProgressLayout.ensureNoOngoingTasks(launcher)) return
+        if (!ProgressLayout.ensureNoOngoingTasks(appCtx)) return
         close()
         ProgressLayout.setProgress(ProgressLayout.DRIVER_CHECK, 0, "Checking ${drv.name}…")
         background("check-driver", {
-            DriverProbe.runFullCheck(launcher, drv.backendChoice, drv) { step, frac ->
+            DriverProbe.runFullCheck(appCtx, drv.backendChoice, drv) { step, frac ->
                 ProgressLayout.setProgress(ProgressLayout.DRIVER_CHECK, (frac * 100).toInt(), "${drv.name}: $step")
             }
         }) { res ->
             ProgressLayout.clearProgress(ProgressLayout.DRIVER_CHECK)
-            onChanged()
+            if (hostAlive()) onChanged()
             res.onSuccess { rec ->
+                if (!hostAlive()) return@onSuccess
                 val summary = buildString {
                     append("Result: ").append(rec.brief)
-                    if (rec.renderer.isNotBlank()) append("\nRenderer: ").append(rec.renderer)
-                    if (rec.speed.isNotEmpty()) append("\nSpeed: ").append(rec.speedSummary())
-                    if (rec.gated && rec.gatedReason.isNotBlank()) append("\nReason: ").append(rec.gatedReason)
+                    if (rec.renderer.isNotBlank()) append("
+Renderer: ").append(rec.renderer)
+                    if (rec.speed.isNotEmpty()) append("
+Speed: ").append(rec.speedSummary())
+                    if (rec.gated && rec.gatedReason.isNotBlank()) append("
+Reason: ").append(rec.gatedReason)
                 }
                 AlertDialog.Builder(launcher)
                     .setTitle(drv.name)
@@ -186,7 +209,7 @@ class DriverConfigDialog(
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
             }.onFailure { err ->
-                Toast.makeText(launcher, err.message ?: "Driver check failed", Toast.LENGTH_LONG).show()
+                Toast.makeText(appCtx, err.message ?: "Driver check failed", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -223,7 +246,7 @@ class DriverConfigDialog(
                 mSetDefaultButton.setOnClickListener {
                     val drv = current ?: return@setOnClickListener
                     selectDriver(drv)
-                    onChanged()
+                    if (hostAlive()) onChanged()
                     dialog.close()
                 }
                 mDeleteButton.setOnClickListener {
@@ -238,7 +261,7 @@ class DriverConfigDialog(
                         }
                     }
                     reload()
-                    onChanged()
+                    if (hostAlive()) onChanged()
                     @SuppressLint("NotifyDataSetChanged")
                     notifyDataSetChanged()
                 }
@@ -252,7 +275,7 @@ class DriverConfigDialog(
                 current = entry
                 if (entry == null) {
                     mNameTextView.text = "No custom drivers installed"
-                    mExtraNameTextView.text = "Tap ADD to import a .zip or download recommended"
+                    mExtraNameTextView.text = "Tap Add to import a .zip or download"
                     mSetDefaultButton.visibility = View.GONE
                     mDeleteButton.visibility = View.GONE
                     return

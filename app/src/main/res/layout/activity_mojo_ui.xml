@@ -15,7 +15,6 @@
 
         app:layout_constraintTop_toTopOf="parent"
         tools:ignore="RtlSymmetry" />
-    <!-- Ignore because it's  done to fit the ImageButton within spinner background -->
 
     <ImageButton
         android:id="@+id/setting_button"
@@ -39,15 +38,11 @@
         app:layout_constraintBottom_toTopOf="@+id/progress_layout"
         app:layout_constraintTop_toBottomOf="@+id/header_bar" />
 
-
     <io.github.cozmicat123.factorio.ui.mojo.ProgressLayout
         android:id="@+id/progress_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent" />
-
-
-
 
 </androidx.constraintlayout.widget.ConstraintLayout>

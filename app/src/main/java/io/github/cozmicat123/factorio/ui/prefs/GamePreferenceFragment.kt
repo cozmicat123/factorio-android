@@ -14,6 +14,7 @@ import io.github.cozmicat123.factorio.R
 import io.github.cozmicat123.factorio.core.game.GameImport
 import io.github.cozmicat123.factorio.core.saves.Saves
 import io.github.cozmicat123.factorio.core.system.LauncherLog
+import io.github.cozmicat123.factorio.core.system.Paths
 import io.github.cozmicat123.factorio.core.system.background
 import io.github.cozmicat123.factorio.ui.mojo.ProgressLayout
 
@@ -26,13 +27,13 @@ class GamePreferenceFragment : BasePreferenceFragment() {
             for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(uris::add)
         } ?: data.data?.let(uris::add)
         if (uris.isEmpty()) return@registerForActivityResult
-        background("import-saves", { Saves.import(requireContext(), uris) }) { res ->
-            if (!isAdded) return@background
+        val appCtx = requireContext().applicationContext
+        background("import-saves", { Saves.import(appCtx, uris) }) { res ->
             res.onSuccess { count ->
-                Toast.makeText(requireContext(), "Imported $count save(s)", Toast.LENGTH_SHORT).show()
-                refreshState()
+                Toast.makeText(appCtx, "Imported $count save(s)", Toast.LENGTH_SHORT).show()
+                if (isAdded) refreshState()
             }.onFailure { err ->
-                Toast.makeText(requireContext(), err.message ?: "Save import failed", Toast.LENGTH_LONG).show()
+                Toast.makeText(appCtx, err.message ?: "Save import failed", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -74,33 +75,34 @@ class GamePreferenceFragment : BasePreferenceFragment() {
                 Toast.makeText(requireContext(), "No saves to export", Toast.LENGTH_SHORT).show()
                 return@setOnPreferenceClickListener true
             }
-            background("export-saves", { Saves.export(requireContext(), saves) }) { res ->
-                if (!isAdded) return@background
+            val appCtx = requireContext().applicationContext
+            background("export-saves", { Saves.export(appCtx, saves) }) { res ->
                 res.onSuccess { folder ->
-                    Toast.makeText(requireContext(), "Exported ${saves.size} save(s) to $folder", Toast.LENGTH_LONG).show()
+                    Toast.makeText(appCtx, "Exported ${saves.size} save(s) to $folder", Toast.LENGTH_LONG).show()
                 }.onFailure { err ->
-                    Toast.makeText(requireContext(), err.message ?: "Export failed", Toast.LENGTH_LONG).show()
+                    Toast.makeText(appCtx, err.message ?: "Export failed", Toast.LENGTH_LONG).show()
                 }
             }
             true
         }
         reqPref<Preference>("clearCaches").setOnPreferenceClickListener {
-            if (!ProgressLayout.ensureNoOngoingTasks(requireContext())) return@setOnPreferenceClickListener true
+            val appCtx = requireContext().applicationContext
+            val appPaths = Paths(appCtx)
+            if (!ProgressLayout.ensureNoOngoingTasks(appCtx)) return@setOnPreferenceClickListener true
             AlertDialog.Builder(requireContext())
                 .setTitle(R.string.preference_clear_caches_title)
-                .setMessage("Delete cached shaders, ASTC textures, and atlas-cache.dat? They will rebuild on next launch.")
+                .setMessage("Delete shader, ASTC, and atlas caches? They rebuild on next launch.")
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     background("clear-caches", {
-                        paths.shaderCache.deleteRecursively()
-                        paths.astcCache.deleteRecursively()
-                        paths.atlasCache.delete()
-                        paths.atlasCacheNames.delete()
-                        paths.ensureRuntimeDirs()
+                        appPaths.shaderCache.deleteRecursively()
+                        appPaths.astcCache.deleteRecursively()
+                        appPaths.atlasCache.delete()
+                        appPaths.atlasCacheNames.delete()
+                        appPaths.ensureRuntimeDirs()
                     }) {
-                        if (!isAdded) return@background
-                        LauncherLog.write(paths.launcherLog, "Cleared shader, ASTC, and atlas caches")
-                        Toast.makeText(requireContext(), "Caches cleared", Toast.LENGTH_SHORT).show()
-                        refreshState()
+                        LauncherLog.write(appPaths.launcherLog, "Cleared shader, ASTC, and atlas caches")
+                        Toast.makeText(appCtx, "Caches cleared", Toast.LENGTH_SHORT).show()
+                        if (isAdded) refreshState()
                     }
                 }
                 .setNegativeButton(android.R.string.cancel, null)
@@ -110,11 +112,12 @@ class GamePreferenceFragment : BasePreferenceFragment() {
     }
 
     override fun refreshState() {
+        if (!isAdded || view == null) return
         val fastPref = reqPref<SwitchPreferenceCompat>("fastStart")
         fastPref.isChecked = settings.fastStart
         val atlasMb = paths.atlasCache.length() / 1_000_000L
         fastPref.summary = if (atlasMb > 0) {
-            "${getString(R.string.preference_fast_start_summary)} ($atlasMb MB cached)"
+            "${getString(R.string.preference_fast_start_summary)} ($atlasMb MB)"
         } else {
             getString(R.string.preference_fast_start_summary)
         }
@@ -131,9 +134,9 @@ class GamePreferenceFragment : BasePreferenceFragment() {
 
         val saveCount = Saves.all(paths).size
         reqPref<Preference>("exportSaves").summary = if (saveCount > 0) {
-            "$saveCount save(s) ready to export to Downloads/Factorio Android."
+            "$saveCount save(s) in storage"
         } else {
-            "No saves found yet."
+            "No saves found"
         }
     }
 }

@@ -1,8 +1,10 @@
-// Adapted from MojoLauncher/MojoLauncher@803b104c (mcVersionSpinner.java), LGPL-3.0.
+// Adapted from MojoLauncher/MojoLauncher@803b104c (mcVersionSpinner.java & InstanceAdapter.java), LGPL-3.0.
 package io.github.cozmicat123.factorio.ui.mojo
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
 import android.transition.Slide
@@ -20,6 +22,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import io.github.cozmicat123.factorio.R
 import java.io.File
 
@@ -37,6 +40,7 @@ class SaveSpinner @JvmOverloads constructor(
     private var listView: ListView? = null
     private var popupWindow: PopupWindow? = null
     private var onSelectionChanged: ((Target) -> Unit)? = null
+    private var onImportRequested: (() -> Unit)? = null
 
     private val adapter = object : BaseAdapter() {
         override fun getCount(): Int = targets.size
@@ -48,24 +52,33 @@ class SaveSpinner @JvmOverloads constructor(
             val item = targets[position]
             tv.text = item.label
             val iconRes = if (item.saveFile == null) R.drawable.ic_px_home else R.drawable.ic_px_file
-            setScaledStartDrawable(tv, iconRes, R.dimen._22sdp)
+            setScaledStartDrawable(tv, iconRes, R.dimen._28sdp)
+            tv.setBackgroundColor(
+                if (position == selectedIndex) ColorUtils.setAlphaComponent(Color.WHITE, 60)
+                else Color.TRANSPARENT,
+            )
             return tv
         }
     }
 
     init {
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimensionPixelSize(R.dimen._12ssp).toFloat())
         setTextColor(ContextCompat.getColor(context, R.color.primary_text))
         gravity = Gravity.CENTER_VERTICAL
-        maxLines = 2
+        maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        val startPad = resources.getDimensionPixelOffset(R.dimen._14sdp)
-        val endPad = resources.getDimensionPixelOffset(R.dimen._6sdp)
+        val startPad = resources.getDimensionPixelOffset(if (isLand) R.dimen._10sdp else R.dimen._17sdp)
+        val endPad = resources.getDimensionPixelOffset(R.dimen._5sdp)
         setPaddingRelative(startPad, 0, endPad, 0)
-        compoundDrawablePadding = resources.getDimensionPixelOffset(R.dimen._12sdp)
+        compoundDrawablePadding = resources.getDimensionPixelOffset(if (isLand) R.dimen._10sdp else R.dimen._17sdp)
 
         setOnClickListener {
-            if (!installed || targets.size <= 1) return@setOnClickListener
+            if (!installed) {
+                onImportRequested?.invoke()
+                return@setOnClickListener
+            }
+            if (targets.size <= 1) return@setOnClickListener
             val pw = ensurePopupWindow()
             if (pw.isShowing) {
                 pw.dismiss()
@@ -81,9 +94,13 @@ class SaveSpinner @JvmOverloads constructor(
         onSelectionChanged = listener
     }
 
+    fun setOnImportRequestedListener(listener: () -> Unit) {
+        onImportRequested = listener
+    }
+
     fun selectedTarget(): Target? = targets.getOrNull(selectedIndex)
 
-    fun bind(isInstalled: Boolean, version: String?, saves: List<File>, savedPath: String) {
+    fun bind(isInstalled: Boolean, saves: List<File>, savedPath: String) {
         installed = isInstalled
         targets.clear()
         if (!isInstalled) {
@@ -92,14 +109,9 @@ class SaveSpinner @JvmOverloads constructor(
             popupWindow?.dismiss()
             return
         }
-        val menuLabel = if (!version.isNullOrBlank()) {
-            "${context.getString(R.string.main_menu_target)} · v$version"
-        } else {
-            context.getString(R.string.main_menu_target)
-        }
-        targets += Target(menuLabel, null)
+        targets += Target(context.getString(R.string.main_menu_target), null)
         for (save in saves) {
-            targets += Target(context.getString(R.string.main_continue_save, save.nameWithoutExtension), save)
+            targets += Target(save.nameWithoutExtension, save)
         }
         selectedIndex = if (savedPath.isNotBlank()) {
             targets.indexOfFirst { it.saveFile?.absolutePath == savedPath }.takeIf { it >= 0 } ?: 0
@@ -117,11 +129,13 @@ class SaveSpinner @JvmOverloads constructor(
         val startIcon = if (target.saveFile == null) R.drawable.ic_px_home else R.drawable.ic_px_file
         val endIcon = if (targets.size > 1) R.drawable.spinner_arrow else 0
         setScaledCompoundDrawables(startIcon, endIcon)
+        adapter.notifyDataSetChanged()
         if (notify) onSelectionChanged?.invoke(target)
     }
 
     private fun setScaledCompoundDrawables(startRes: Int, endRes: Int) {
-        val startSize = resources.getDimensionPixelSize(R.dimen._24sdp)
+        val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val startSize = resources.getDimensionPixelSize(if (isLand) R.dimen._22sdp else R.dimen._28sdp)
         val endSize = resources.getDimensionPixelSize(R.dimen._12sdp)
         val start: Drawable? = if (startRes != 0) {
             ContextCompat.getDrawable(context, startRes)?.mutate()?.apply { setBounds(0, 0, startSize, startSize) }

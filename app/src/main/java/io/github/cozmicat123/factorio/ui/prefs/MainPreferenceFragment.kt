@@ -22,7 +22,7 @@ class MainPreferenceFragment : BasePreferenceFragment() {
         }
 
         reqPref<Preference>("about_licenses").apply {
-            summary = "Factorio Android ${requireContext().appVersion()} · GPL-3.0"
+            summary = "${requireContext().appVersion()} · GPL-3.0"
             setOnPreferenceClickListener {
                 showAboutDialog()
                 true
@@ -31,6 +31,7 @@ class MainPreferenceFragment : BasePreferenceFragment() {
     }
 
     override fun refreshState() {
+        if (!isAdded || view == null) return
         reqPref<Preference>("notification_permission_request").isVisible =
             !launcherActivity.hasNotificationPermission()
     }
@@ -38,13 +39,21 @@ class MainPreferenceFragment : BasePreferenceFragment() {
     private fun showAboutDialog() {
         val phone = Phone.of(requireContext())
         val msg = buildString {
-            append("Factorio Android ").append(requireContext().appVersion()).append("\n")
-            append("Device: ").append(phone.summary(Gpu.name)).append("\n\n")
-            append("Licensed under GNU GPL-3.0. Comes with ABSOLUTELY NO WARRANTY.\n\n")
-            append("Uses upstream open-source components:\n")
-            append("• MojoLauncher UI, MojoSDL, mojoexec, LTW (LGPL-3.0 / zlib)\n")
-            append("• Mesa 26.3.2 (MIT), astc-encoder (Apache-2.0), mimalloc (MIT)\n")
-            append("• BionicExtras, xz (0BSD), Pocket Foundry gl_layer/probes (GPL-3.0)\n")
+            append("Factorio Android ").append(requireContext().appVersion()).append("
+")
+            append(phone.summary(Gpu.name)).append("
+
+")
+            append("GNU GPL-3.0 · No warranty.
+
+")
+            append("Upstream components:
+")
+            append("• MojoLauncher, MojoSDL, mojoexec, LTW (LGPL-3.0 / zlib)
+")
+            append("• Mesa 26.3.2 (MIT), astc-encoder (Apache-2.0), mimalloc (MIT)
+")
+            append("• BionicExtras, xz (0BSD), Pocket Foundry (GPL-3.0)")
         }
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.app_name)

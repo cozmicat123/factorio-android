@@ -70,7 +70,12 @@ class LogActivity : AppCompatActivity() {
         tabButtons.forEachIndexed { idx, btn ->
             btn.setOnClickListener { selectTab(idx) }
         }
-        selectTab(0)
+        selectTab(savedInstanceState?.getInt(STATE_TAB, 0) ?: 0)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_TAB, activeTab)
     }
 
     private fun selectTab(idx: Int) {
@@ -90,6 +95,7 @@ class LogActivity : AppCompatActivity() {
             else -> paths.driverCheckLog
         }
         background("read-log", { file.readOrEmpty().takeLast(128 * 1024) }) { res ->
+            if (isFinishing || isDestroyed) return@background
             val content = res.getOrDefault("").ifBlank { "(empty — ${file.name} has not been written yet)" }
             shownText = content
             logView.text = colorize(content)
@@ -122,6 +128,7 @@ class LogActivity : AppCompatActivity() {
             context.startActivity(Intent(context, LogActivity::class.java))
         }
 
+        private const val STATE_TAB = "active_tab"
         private val TEXT_COLOR = Color.rgb(0xD5, 0xD9, 0xE0)
         private val AMBER = Color.rgb(0xE6, 0xB4, 0x50)
         private val RED = Color.rgb(0xFF, 0x6B, 0x6B)

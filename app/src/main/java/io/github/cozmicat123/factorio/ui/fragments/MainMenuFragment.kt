@@ -20,7 +20,6 @@ import io.github.cozmicat123.factorio.ui.prefs.VideoPreferenceFragment
 
 class MainMenuFragment : Fragment(R.layout.fragment_launcher) {
     private lateinit var safeModeBtn: Button
-    private lateinit var importBtn: Button
     private lateinit var logsBtn: Button
     private lateinit var filesBtn: Button
     private lateinit var saveSpinner: SaveSpinner
@@ -29,7 +28,6 @@ class MainMenuFragment : Fragment(R.layout.fragment_launcher) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         safeModeBtn = view.findViewById(R.id.safe_mode_button)
-        importBtn = view.findViewById(R.id.import_game_button)
         logsBtn = view.findViewById(R.id.view_logs_button)
         filesBtn = view.findViewById(R.id.open_files_button)
         saveSpinner = view.findViewById(R.id.mc_version_spinner)
@@ -40,7 +38,6 @@ class MainMenuFragment : Fragment(R.layout.fragment_launcher) {
         val settings = Settings(requireContext())
 
         safeModeBtn.setOnClickListener { launcher.resetGraphicsSafeMode() }
-        importBtn.setOnClickListener { launcher.pickGame() }
         logsBtn.setOnClickListener { LogActivity.open(requireContext()) }
         filesBtn.setOnClickListener { GameFilesProvider.open(requireActivity()) }
         quickVideoBtn.setOnClickListener {
@@ -49,6 +46,7 @@ class MainMenuFragment : Fragment(R.layout.fragment_launcher) {
         saveSpinner.setOnTargetSelectedListener { target ->
             settings.selectedSave = target.saveFile?.absolutePath.orEmpty()
         }
+        saveSpinner.setOnImportRequestedListener { launcher.pickGame() }
         playBtn.setOnClickListener {
             if (!ProgressLayout.ensureNoOngoingTasks(requireContext())) return@setOnClickListener
             val installed = GameImport.installedVersion(requireContext()) != null
@@ -71,17 +69,11 @@ class MainMenuFragment : Fragment(R.layout.fragment_launcher) {
         val launcher = requireActivity() as LauncherActivity
         val paths = Paths(requireContext())
         val settings = Settings(requireContext())
-        val version = GameImport.installedVersion(requireContext())
-        val installed = version != null
+        val installed = GameImport.installedVersion(requireContext()) != null
 
         safeModeBtn.visibility = if (launcher.safeModePrompt) View.VISIBLE else View.GONE
-        importBtn.text = if (installed) {
-            getString(R.string.main_update_factorio, version)
-        } else {
-            getString(R.string.main_import_factorio)
-        }
         playBtn.setText(if (installed) R.string.main_play else R.string.main_import_button)
-        saveSpinner.bind(installed, version, Saves.all(paths), settings.selectedSave)
+        saveSpinner.bind(installed, Saves.all(paths), settings.selectedSave)
     }
 
     companion object {

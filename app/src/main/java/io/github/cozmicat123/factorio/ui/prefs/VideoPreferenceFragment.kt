@@ -1,12 +1,17 @@
 // Adapted from MojoLauncher/MojoLauncher@803b104c (LauncherPreferenceVideoFragment.java), LGPL-3.0.
 package io.github.cozmicat123.factorio.ui.prefs
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.SwitchPreferenceCompat
+import io.github.cozmicat123.factorio.LauncherActivity
 import io.github.cozmicat123.factorio.R
 import io.github.cozmicat123.factorio.core.drivers.AngleStore
 import io.github.cozmicat123.factorio.core.drivers.DriverCatalog.Vendor
@@ -16,6 +21,7 @@ import io.github.cozmicat123.factorio.core.drivers.DriverStore.DriverKind
 import io.github.cozmicat123.factorio.core.runtime.BackendPlanner
 import io.github.cozmicat123.factorio.core.system.DisplaySize
 import io.github.cozmicat123.factorio.core.system.LauncherLog
+import io.github.cozmicat123.factorio.core.system.Paths
 import io.github.cozmicat123.factorio.core.system.Phone
 import io.github.cozmicat123.factorio.core.system.Settings
 import io.github.cozmicat123.factorio.core.system.Settings.BackendChoice
@@ -29,13 +35,19 @@ import io.github.cozmicat123.factorio.ui.mojo.ProgressLayout
 class VideoPreferenceFragment : BasePreferenceFragment() {
     private var driverDialog: DriverConfigDialog? = null
 
+    private val driverZipPicker = registerForActivityResult(StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val uri = result.data?.data ?: return@registerForActivityResult
+        if (!isAdded) return@registerForActivityResult
+        ensureDriverDialog().importZip(uri)
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         addPreferencesFromResource(R.xml.pref_video)
 
         reqPref<ListPreference>("renderer").setOnPreferenceChangeListener { _, newValue ->
             applyRendererSelection(newValue.toString())
             refreshState()
-            launcherActivity.updateHeader()
             true
         }
 
@@ -56,7 +68,6 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
                 }
             }
             refreshState()
-            launcherActivity.updateHeader()
             true
         }
 
@@ -75,6 +86,11 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
             } else {
                 downloadAngle()
             }
+            true
+        }
+
+        reqPref<Preference>("runDriverCheck").setOnPreferenceClickListener {
+            runActiveDriverCheck()
             true
         }
 
@@ -114,18 +130,21 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
             true
         }
 
-        reqPref<Preference>("runDriverCheck").setOnPreferenceClickListener {
-            runActiveDriverCheck()
-            true
-        }
-
         reqPref<Preference>("applyRecommended").setOnPreferenceClickListener {
             applyRecommendedSettings()
             true
         }
     }
 
+    override fun onDestroyView() {
+        driverDialog?.onDismiss(null)
+        driverDialog?.close()
+        driverDialog = null
+        super.onDestroyView()
+    }
+
     override fun refreshState() {
+        if (!isAdded || view == null) return
         val profile = launcherActivity.deviceProfile()
         val vkDrivers = compatibleDrivers(DriverKind.VULKAN)
         val glDrivers = compatibleDrivers(DriverKind.OPENGL)
@@ -190,11 +209,7 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
         angleSwitch.isVisible = angleEligible && hasAnyAngle
         if (angleSwitch.isVisible) {
             angleSwitch.isChecked = settings.useAngle
-            angleSwitch.summary = if (hasExtAngle) {
-                "Using downloaded ANGLE (arm64-v8a) under LTW."
-            } else {
-                "Using system ANGLE (/system/lib64) under LTW."
-            }
+            angleSwitch.summary = if (hasExtAngle) "Downloaded ANGLE (arm64)" else "System ANGLE"
         }
 
         val dlAngle = reqPref<Preference>("download_angle")
@@ -207,6 +222,14 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
                 dlAngle.setTitle(R.string.preference_download_angle_title)
                 dlAngle.setSummary(R.string.preference_download_angle_description)
             }
+        }
+
+        val key = DriverProbe.driverKey(plan.resolvedBackend, plan.customDriver?.id)
+        val rec = DriverProbe.readRecord(settings, key)
+        reqPref<Preference>("runDriverCheck").summary = if (rec != null) {
+            listOfNotNull(rec.brief, rec.speedSummary().takeIf { it.isNotBlank() }).joinToString(" · ")
+        } else {
+            getString(R.string.preference_driver_check_summary)
         }
 
         val resPref = reqPref<CustomSeekBarPreference>("resolutionRatio")
@@ -228,19 +251,11 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
             isChecked = settings.ignoreNotch
         }
         reqPref<SwitchPreferenceCompat>("sustainedPerformance").isChecked = settings.sustainedPerformance
-
-        val key = DriverProbe.driverKey(plan.resolvedBackend, plan.customDriver?.id)
-        val rec = DriverProbe.readRecord(settings, key)
-        reqPref<Preference>("runDriverCheck").summary = if (rec != null) {
-            listOfNotNull(rec.brief, rec.speedSummary().takeIf { it.isNotBlank() }).joinToString(" · ")
-        } else {
-            getString(R.string.preference_driver_check_summary)
-        }
     }
 
     private fun updateResolutionSummary(pref: CustomSeekBarPreference, scale: Int) {
         val (w, h) = DisplaySize.scaled(requireContext(), scale)
-        pref.summary = "$w × $h ($scale%)"
+        pref.summary = "$w × $h"
     }
 
     private fun compatibleDrivers(kind: DriverKind): List<DriverStore.InstalledDriver> {
@@ -272,50 +287,70 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
         }
     }
 
-    private fun openDriverDialog() {
-        val dlg = driverDialog ?: DriverConfigDialog(launcherActivity) {
-            refreshState()
-            launcherActivity.updateHeader()
-        }.also {
+    private fun ensureDriverDialog(): DriverConfigDialog {
+        driverDialog?.let { return it }
+        val dlg = DriverConfigDialog(
+            launcher = launcherActivity,
+            isHostActive = { isAdded && isResumed },
+            onPickZip = { launchDriverZipPicker() },
+            onChanged = { if (isAdded && view != null) refreshState() },
+        ).also {
             it.prepare(requireContext(), null)
-            it.onDismiss {
-                refreshState()
-                launcherActivity.updateHeader()
-            }
+            it.onDismiss { if (isAdded && view != null) refreshState() }
             driverDialog = it
         }
-        dlg.show()
+        return dlg
+    }
+
+    private fun openDriverDialog() {
+        ensureDriverDialog().show()
+    }
+
+    private fun launchDriverZipPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, LauncherActivity.DOWNLOADS)
+            .putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
+            )
+        driverZipPicker.launch(intent)
     }
 
     private fun downloadAngle() {
-        if (!ProgressLayout.ensureNoOngoingTasks(requireContext())) return
+        val appCtx = requireContext().applicationContext
+        val appPaths = Paths(appCtx)
+        val appSettings = Settings(appCtx)
+        if (!ProgressLayout.ensureNoOngoingTasks(appCtx)) return
         ProgressLayout.setProgress(ProgressLayout.ANGLE_INSTALL, 0, "Downloading ANGLE…")
         background("dl-angle", {
-            AngleStore.downloadAndInstall(paths) { pct ->
+            AngleStore.downloadAndInstall(appPaths) { pct ->
                 ProgressLayout.setProgress(ProgressLayout.ANGLE_INSTALL, pct, "Downloading ANGLE: $pct%")
             }
         }) { res ->
             ProgressLayout.clearProgress(ProgressLayout.ANGLE_INSTALL)
             res.onSuccess {
-                settings.useAngle = true
-                LauncherLog.write(paths.launcherLog, "Downloaded and enabled arm64 ANGLE")
-                Toast.makeText(requireContext(), "ANGLE installed and enabled", Toast.LENGTH_SHORT).show()
+                appSettings.useAngle = true
+                LauncherLog.write(appPaths.launcherLog, "Downloaded and enabled arm64 ANGLE")
+                Toast.makeText(appCtx, "ANGLE installed", Toast.LENGTH_SHORT).show()
                 if (isAdded) refreshState()
             }.onFailure { err ->
-                if (isAdded) Toast.makeText(requireContext(), err.message ?: "ANGLE download failed", Toast.LENGTH_LONG).show()
+                Toast.makeText(appCtx, err.message ?: "ANGLE download failed", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun runActiveDriverCheck() {
-        if (!ProgressLayout.ensureNoOngoingTasks(requireContext())) return
+        val appCtx = requireContext().applicationContext
+        if (!ProgressLayout.ensureNoOngoingTasks(appCtx)) return
         val profile = launcherActivity.deviceProfile()
         val custom = DriverStore.find(paths, settings.customDriverId)
         val plan = BackendPlanner.plan(profile, settings, paths, custom)
         val label = plan.customDriver?.name ?: plan.resolvedBackend.label
         ProgressLayout.setProgress(ProgressLayout.DRIVER_CHECK, 0, "Testing $label…")
         background("check-active", {
-            DriverProbe.runFullCheck(requireContext(), plan.resolvedBackend, plan.customDriver) { step, frac ->
+            DriverProbe.runFullCheck(appCtx, plan.resolvedBackend, plan.customDriver) { step, frac ->
                 ProgressLayout.setProgress(ProgressLayout.DRIVER_CHECK, (frac * 100).toInt(), "$label: $step")
             }
         }) { res ->
@@ -325,19 +360,24 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
                 if (!isAdded) return@onSuccess
                 val msg = buildString {
                     append("Status: ").append(rec.brief)
-                    if (rec.renderer.isNotBlank()) append("\nRenderer: ").append(rec.renderer)
-                    if (rec.memoryTotalMb > 0) append("\nGPU Memory: ").append(rec.memoryAvailMb).append(" / ").append(rec.memoryTotalMb).append(" MB")
-                    if (rec.atlasesOk != null) append("\nCompressed Atlases: ").append(if (rec.atlasesOk) "OK" else "Failed")
-                    if (rec.speed.isNotEmpty()) append("\nSpeed: ").append(rec.speedSummary())
-                    if (rec.gated && rec.gatedReason.isNotBlank()) append("\nReason: ").append(rec.gatedReason)
+                    if (rec.renderer.isNotBlank()) append("
+Renderer: ").append(rec.renderer)
+                    if (rec.memoryTotalMb > 0) append("
+GPU memory: ").append(rec.memoryAvailMb).append(" / ").append(rec.memoryTotalMb).append(" MB")
+                    if (rec.atlasesOk != null) append("
+Atlases: ").append(if (rec.atlasesOk) "OK" else "Failed")
+                    if (rec.speed.isNotEmpty()) append("
+Speed: ").append(rec.speedSummary())
+                    if (rec.gated && rec.gatedReason.isNotBlank()) append("
+Reason: ").append(rec.gatedReason)
                 }
                 AlertDialog.Builder(requireContext())
-                    .setTitle("Check: $label")
+                    .setTitle(label)
                     .setMessage(msg)
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
             }.onFailure { err ->
-                if (isAdded) Toast.makeText(requireContext(), err.message ?: "Check failed", Toast.LENGTH_LONG).show()
+                Toast.makeText(appCtx, err.message ?: "Check failed", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -362,8 +402,7 @@ class VideoPreferenceFragment : BasePreferenceFragment() {
         settings.lightLoading = rec.lightLoading
         settings.astcCache = rec.astcCache
         refreshState()
-        launcherActivity.updateHeader()
-        val src = if (rec.fromSpeedTest) "from benchmark" else "from device profile"
+        val src = if (rec.fromSpeedTest) "benchmark" else "device profile"
         Toast.makeText(
             requireContext(),
             "Applied ${rec.backend.label}, ${rec.resolutionScale}%, ${rec.spriteQuality.label} ($src)",

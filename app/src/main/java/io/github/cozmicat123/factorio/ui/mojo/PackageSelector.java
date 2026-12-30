@@ -23,7 +23,7 @@ public abstract class PackageSelector {
         if(mDialog != null) mDialog.cancel();
     }
     public void onDismiss(Runnable runnable) {
-        if(mDialog != null) mDialog.setOnDismissListener(d -> runnable.run());
+        if(mDialog != null) mDialog.setOnDismissListener(runnable == null ? null : d -> runnable.run());
     }
 
     public void prepare(Context context, ActivityResultLauncher<Object> launcher) {

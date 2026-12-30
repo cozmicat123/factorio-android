@@ -240,7 +240,9 @@ class GameActivity : AppCompatActivity() {
             )
         }
         setContentView(root)
-        WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch)
+        WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch) { ins ->
+            LauncherLog.write(paths.launcherLog, "Insets applied (ignoreNotch=${settings.ignoreNotch}): $ins")
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (gameThreadStarted) {
@@ -329,6 +331,13 @@ class GameActivity : AppCompatActivity() {
     override fun onPostResume() {
         super.onPostResume()
         WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch)
+        }
     }
 
     override fun onDestroy() {

@@ -33,13 +33,6 @@
                 android:visibility="gone" />
 
             <io.github.cozmicat123.factorio.ui.mojo.LauncherMenuButton
-                android:id="@+id/import_game_button"
-                style="@style/LauncherMenuButton.Universal"
-                android:layout_width="match_parent"
-                android:drawableStart="@drawable/ic_px_data_import"
-                android:text="@string/main_import_factorio" />
-
-            <io.github.cozmicat123.factorio.ui.mojo.LauncherMenuButton
                 android:id="@+id/view_logs_button"
                 style="@style/LauncherMenuButton.Universal"
                 android:layout_width="match_parent"
@@ -55,18 +48,13 @@
         </LinearLayout>
     </ScrollView>
 
-
-
-
     <io.github.cozmicat123.factorio.ui.mojo.SaveSpinner
         android:id="@+id/mc_version_spinner"
         android:layout_width="0dp"
         android:layout_height="@dimen/_32sdp"
         android:layout_marginStart="8dp"
         android:layout_marginBottom="8dp"
-
         android:background="@android:color/transparent"
-        android:drawableEnd="@drawable/spinner_arrow"
 
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@+id/edit_profile_button"
@@ -77,14 +65,15 @@
         android:layout_width="@dimen/_32sdp"
         android:layout_height="0dp"
         android:layout_marginEnd="@dimen/_8sdp"
-
+        android:padding="@dimen/_5sdp"
+        android:scaleType="fitCenter"
         android:background="?android:attr/selectableItemBackground"
-        android:src="@drawable/ic_px_sliders"
+        android:src="@drawable/ic_px_alt_sliders"
         android:contentDescription="@string/preference_video_title"
+
         app:layout_constraintBottom_toBottomOf="@+id/mc_version_spinner"
         app:layout_constraintEnd_toStartOf="@+id/play_button"
         app:layout_constraintTop_toTopOf="@+id/mc_version_spinner" />
-
 
     <!-- This view is for cosmetic purpose only -->
     <View
@@ -93,7 +82,6 @@
         android:layout_height="0dp"
         android:layout_marginTop="-8dp"
         android:background="@color/background_bottom_bar"
-
         android:translationZ="-1dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintTop_toTopOf="@id/mc_version_spinner" />
@@ -103,8 +91,6 @@
         android:layout_width="wrap_content"
         android:minWidth="@dimen/_100sdp"
         android:layout_height="wrap_content"
-
-
         android:layout_marginEnd="@dimen/_8sdp"
         android:text="@string/main_play"
         android:textAllCaps="true"
@@ -113,4 +99,3 @@
         app:layout_constraintTop_toTopOf="@+id/mc_version_spinner" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
-

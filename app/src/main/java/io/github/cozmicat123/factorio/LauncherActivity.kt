@@ -23,7 +23,6 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import io.github.cozmicat123.factorio.core.drivers.DriverCatalog.Vendor
 import io.github.cozmicat123.factorio.core.drivers.DriverProbe
-import io.github.cozmicat123.factorio.core.drivers.DriverStore
 import io.github.cozmicat123.factorio.core.drivers.Gpu
 import io.github.cozmicat123.factorio.core.game.GameImport
 import io.github.cozmicat123.factorio.core.runtime.BackendPlanner
@@ -57,14 +56,9 @@ class LauncherActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
         private set
 
     private var cachedVendor: Vendor? = null
-    private var onPickedDriverZip: ((Uri) -> Unit)? = null
 
     private val gamePicker = registerForActivityResult(StartActivityForResult()) { result ->
         pickedUri(result)?.let(::importGame)
-    }
-    private val driverPicker = registerForActivityResult(StartActivityForResult()) { result ->
-        val cb = onPickedDriverZip.also { onPickedDriverZip = null }
-        pickedUri(result)?.let { cb?.invoke(it) }
     }
     private val notificationPermission = registerForActivityResult(RequestPermission()) { granted ->
         if (!granted) {
@@ -87,6 +81,7 @@ class LauncherActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        safeModePrompt = savedInstanceState?.getBoolean(STATE_SAFE_MODE, false) == true
         paths.ensureRuntimeDirs()
         Saves.deleteInterrupted(paths)
 
@@ -122,16 +117,26 @@ class LauncherActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
             }
         }
 
-        checkNotificationPermissionFirstLaunch()
+        if (savedInstanceState == null) {
+            checkNotificationPermissionFirstLaunch()
+        }
 
         if (!probedOnStart) {
             probedOnStart = true
-            background("sys-vk-probe", { DriverProbe.probeSystemZink(this) }) {
-                updateHeader()
-                refreshActiveFragment()
+            val appCtx = applicationContext
+            background("sys-vk-probe", { DriverProbe.probeSystemZink(appCtx) }) {
+                if (!isFinishing && !isDestroyed) {
+                    updateHeader()
+                    refreshActiveFragment()
+                }
             }
         }
         updateHeader()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_SAFE_MODE, safeModePrompt)
     }
 
     override fun onStart() {
@@ -151,7 +156,7 @@ class LauncherActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
             LauncherLog.write(paths.launcherLog, "2 consecutive early crashes detected — Safe Mode offered")
             Toast.makeText(
                 this,
-                "Factorio exited before graphics initialized twice. Tap Safe Mode to reset graphics.",
+                "Factorio exited early twice. Tap Safe Mode to reset graphics.",
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -254,23 +259,15 @@ class LauncherActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
     fun updateHeader() {
         if (!::headerBar.isInitialized) return
         val version = GameImport.installedVersion(this)
-        val title = if (version != null) {
-            "${getString(R.string.app_name)} · v$version"
-        } else {
-            getString(R.string.app_name)
-        }
-        val activeCustom = DriverStore.find(paths, settings.customDriverId)
-        val plan = BackendPlanner.plan(deviceProfile(), settings, paths, activeCustom)
-        val activeBackend = plan.customDriver?.name ?: plan.resolvedBackend.label
-        val sub = listOfNotNull(activeBackend, Gpu.name).joinToString(" · ")
-        headerBar.setStatus(title, sub)
+        val title = if (version != null) "Factorio $version" else getString(R.string.app_name)
+        headerBar.setTitle(title)
     }
 
     fun resetGraphicsSafeMode() {
         settings.resetGraphicsSafeMode()
         safeModePrompt = false
         LauncherLog.write(paths.launcherLog, "Safe Mode applied: LTW + Low sprites")
-        Toast.makeText(this, "Graphics reset to Safe Mode (LTW + Low sprites)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Reset to Safe Mode (LTW + Low sprites)", Toast.LENGTH_SHORT).show()
         updateHeader()
         refreshActiveFragment()
     }
@@ -284,42 +281,36 @@ class LauncherActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
         gamePicker.launch(intent)
     }
 
-    fun pickDriverZip(onPicked: (Uri) -> Unit) {
-        onPickedDriverZip = onPicked
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*")
-            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DOWNLOADS)
-            .putExtra(
-                Intent.EXTRA_MIME_TYPES,
-                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
-            )
-        driverPicker.launch(intent)
-    }
-
     private fun importGame(uri: Uri) {
-        val fileName = Uris.displayName(this, uri) ?: "Factorio archive"
+        val appCtx = applicationContext
+        val fileName = Uris.displayName(appCtx, uri) ?: "Factorio archive"
         ProgressLayout.setProgress(ProgressLayout.IMPORT_GAME, 0, "Importing $fileName…")
         background("import-game", {
-            GameImport.import(this, uri) { pct ->
+            GameImport.import(appCtx, uri) { pct ->
                 ProgressLayout.setProgress(ProgressLayout.IMPORT_GAME, pct, "Importing $fileName: $pct%")
             }
         }) { res ->
             ProgressLayout.clearProgress(ProgressLayout.IMPORT_GAME)
             res.onSuccess {
-                val ver = GameImport.installedVersion(this)
-                LauncherLog.write(paths.launcherLog, "Imported Factorio ${ver ?: "unknown"}")
-                Toast.makeText(this, "Imported Factorio ${ver.orEmpty()}", Toast.LENGTH_SHORT).show()
-                updateHeader()
-                refreshActiveFragment()
+                val ver = GameImport.installedVersion(appCtx)
+                LauncherLog.write(Paths(appCtx).launcherLog, "Imported Factorio ${ver ?: "unknown"}")
+                Toast.makeText(appCtx, "Imported Factorio ${ver.orEmpty()}", Toast.LENGTH_SHORT).show()
+                if (!isFinishing && !isDestroyed) {
+                    updateHeader()
+                    refreshActiveFragment()
+                }
             }.onFailure { err ->
                 val msg = err.message ?: "Import failed"
-                LauncherLog.write(paths.launcherLog, "Import failed: $msg")
-                AlertDialog.Builder(this)
-                    .setTitle("Import failed")
-                    .setMessage(msg)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show()
+                LauncherLog.write(Paths(appCtx).launcherLog, "Import failed: $msg")
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Import failed")
+                        .setMessage(msg)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                } else {
+                    Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -343,8 +334,9 @@ class LauncherActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
 
     companion object {
         const val SETTING_FRAGMENT_TAG = "SETTINGS_FRAGMENT"
+        private const val STATE_SAFE_MODE = "safe_mode_prompt"
         private var probedOnStart = false
-        private val DOWNLOADS: Uri = DocumentsContract.buildDocumentUri(
+        val DOWNLOADS: Uri = DocumentsContract.buildDocumentUri(
             "com.android.externalstorage.documents",
             "primary:Download",
         )

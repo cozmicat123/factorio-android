@@ -43,6 +43,7 @@ class ExperimentalPreferenceFragment : BasePreferenceFragment() {
     }
 
     override fun refreshState() {
+        if (!isAdded || view == null) return
         val profile = launcherActivity.deviceProfile()
         val isAdreno = profile.vendor == Vendor.ADRENO
         val activeCustom = DriverStore.find(paths, settings.customDriverId)
@@ -64,7 +65,7 @@ class ExperimentalPreferenceFragment : BasePreferenceFragment() {
             summary = if (paths.qglConfig.isFile) {
                 getString(R.string.preference_qgl_config_summary)
             } else {
-                "Place qgl_config.txt in app files directory to enable."
+                "Put qgl_config.txt in app files to enable"
             }
         }
 
@@ -88,7 +89,7 @@ class ExperimentalPreferenceFragment : BasePreferenceFragment() {
 
         val input = EditText(requireContext()).apply {
             setSingleLine(true)
-            hint = "NAME=value …"
+            hint = "KEY=value …"
             setText(settings.driverOptions(key))
         }
         AlertDialog.Builder(requireContext())

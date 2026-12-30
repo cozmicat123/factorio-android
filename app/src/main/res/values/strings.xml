@@ -6,7 +6,6 @@
     <string name="notification_channel">Running game</string>
     <string name="game_playing">Playing</string>
     <string name="game_paused">Paused</string>
-    <string name="game_quitting">Quitting…</string>
     <string name="quit">Quit</string>
 
     <string name="log_refresh">Refresh</string>
@@ -14,99 +13,99 @@
     <string name="log_share">Share</string>
     <string name="log_tab_factorio">Factorio</string>
     <string name="log_tab_launcher">Launcher</string>
-    <string name="log_tab_driver">Driver Check</string>
+    <string name="log_tab_driver">Driver</string>
 
     <string name="main_play">PLAY</string>
     <string name="main_import_button">IMPORT FACTORIO</string>
     <string name="main_import_factorio">Import Factorio (.tar.xz)</string>
-    <string name="main_update_factorio">Update Factorio (v%1$s)</string>
+    <string name="main_update_factorio">Update Factorio (%1$s)</string>
     <string name="main_view_logs">View logs</string>
     <string name="mcl_button_open_directory">Open game directory</string>
-    <string name="main_safe_mode_reset">Safe Mode: Reset graphics settings</string>
-    <string name="main_not_imported">Factorio not imported</string>
+    <string name="main_safe_mode_reset">Safe Mode: Reset graphics</string>
+    <string name="main_not_imported">No game imported</string>
     <string name="main_menu_target">Main Menu</string>
-    <string name="main_continue_save">Save: %1$s</string>
 
     <string name="tasks_ongoing">Wait for the current task to finish first.</string>
     <string name="progresslayout_tasks_in_progress">%1$d task(s) in progress</string>
     <string name="notification_permission_dialog_title">Notifications</string>
-    <string name="notification_permission_dialog_text">Allow notifications so Android can show the background game status and Quit button while Factorio is running.</string>
-    <string name="notification_permission_toast">Notification permission denied; you can enable it later in Settings.</string>
+    <string name="notification_permission_dialog_text">Shows game status and a Quit button while Factorio is running.</string>
+    <string name="notification_permission_toast">Notification permission denied; you can grant it later in Settings.</string>
 
-    <string name="preference_back_title">Back to the last screen</string>
+    <string name="preference_back_title">Back</string>
     <string name="preference_category_main_categories">Categories</string>
     <string name="preference_video_title">Video and renderer</string>
-    <string name="preference_video_description">Renderer, drivers, resolution, and quality</string>
-    <string name="preference_game_title">Game and storage</string>
-    <string name="preference_game_description">Atlas cache, saves, and Factorio archive</string>
+    <string name="preference_video_description">Renderer, drivers, resolution, and display</string>
+    <string name="preference_game_title">Game and files</string>
+    <string name="preference_game_description">Loading, saves, cache, and game archive</string>
     <string name="preference_experimental_title">Experimental</string>
-    <string name="preference_experimental_description">CPU affinity, Freedreno flags, and driver env vars</string>
+    <string name="preference_experimental_description">CPU affinity, driver flags, and debug logs</string>
     <string name="preference_ask_for_notification_title">Grant notification permission</string>
-    <string name="preference_ask_for_notification_description">Required for the running-game notification and Quit action on Android 13+</string>
-    <string name="preference_about_title">About &amp; Licenses</string>
+    <string name="preference_ask_for_notification_description">Shows game status and Quit button while running</string>
+    <string name="preference_about_title">About</string>
 
-    <string name="preference_category_video">Video settings</string>
     <string name="mcl_setting_category_renderer">Renderer</string>
-    <string name="driver_config_pref_title">Graphics Drivers</string>
-    <string name="driver_config_pref_subtitle">Manage, test, import, or download Vulkan &amp; OpenGL drivers</string>
-    <string name="driver_config_title">Installed Drivers</string>
+    <string name="driver_config_pref_title">Graphics drivers</string>
+    <string name="driver_config_pref_subtitle">Import, download, and test custom drivers</string>
+    <string name="driver_config_title">Installed drivers</string>
     <string name="driver_config_import">Add</string>
     <string name="driver_config_delete">Remove</string>
     <string name="driver_config_select">Done</string>
     <string name="driver_config_use">Use</string>
     <string name="driver_config_already_used">In use</string>
     <string name="preference_vulkan_driver_system_title">Use system Vulkan driver</string>
-    <string name="preference_vulkan_driver_system_description">Use the device\'s built-in Vulkan driver for Zink instead of a custom driver.</string>
+    <string name="preference_vulkan_driver_system_description">Use the built-in Vulkan driver for Zink</string>
     <string name="preference_use_angle_title">Use ANGLE</string>
-    <string name="preference_use_angle_description">Run LTW on top of ANGLE (Vulkan) instead of the native OpenGL ES driver.</string>
+    <string name="preference_use_angle_description">Run LTW over ANGLE (Vulkan)</string>
     <string name="preference_download_angle_title">Download ANGLE</string>
-    <string name="preference_download_angle_description">Download arm64-v8a ANGLE libraries from MojoLauncher/AnglePlugin (~6 MB extracted).</string>
+    <string name="preference_download_angle_description">Download arm64 ANGLE from MojoLauncher/AnglePlugin (~6 MB)</string>
     <string name="preference_remove_angle_title">Remove downloaded ANGLE</string>
-    <string name="preference_remove_angle_description">Delete the downloaded ANGLE libraries from app storage.</string>
-    <string name="mcl_setting_title_resolution_scaler">Resolution Scaler</string>
-    <string name="mcl_setting_subtitle_resolution_scaler" formatted="false">Scale internal game resolution (50%–100%).</string>
+    <string name="preference_remove_angle_description">Delete downloaded ANGLE libraries</string>
+    <string name="preference_driver_check_title">Test renderer</string>
+    <string name="preference_driver_check_summary">Run draw, texture, and speed benchmark</string>
+
+    <string name="preference_category_display">Display and graphics</string>
+    <string name="mcl_setting_title_resolution_scaler">Resolution scaler</string>
+    <string name="mcl_setting_subtitle_resolution_scaler">Lower resolution for higher FPS</string>
     <string name="preference_sprite_quality_title">Sprite quality</string>
     <string name="preference_light_graphics_title">Light graphics</string>
-    <string name="preference_light_graphics_summary">Disable smoke, clouds, fog, decoratives, and extra shadows for higher FPS.</string>
+    <string name="preference_light_graphics_summary">Disables smoke, clouds, fog, decoratives, and extra shadows</string>
     <string name="preference_astc_cache_title">ASTC 4x4 texture cache</string>
-    <string name="preference_astc_cache_summary">Compress RGBA sprite atlases to ASTC 4x4 on disk to cut VRAM usage ~4x on non-BC GPUs.</string>
+    <string name="preference_astc_cache_summary">Compress sprite atlases to ASTC 4x4 to cut RAM usage</string>
     <string name="mcl_setting_title_ignore_notch">Ignore notch</string>
-    <string name="mcl_setting_subtitle_ignore_notch">Extend Factorio under the display cutout.</string>
-    <string name="preference_sustained_performance_title">Enable sustained performance mode</string>
-    <string name="preference_sustained_performance_description">Ask Android to limit peak clocks to reduce thermal throttling.</string>
-    <string name="preference_category_diagnostics">Diagnostics</string>
-    <string name="preference_driver_check_title">Test &amp; benchmark renderer</string>
-    <string name="preference_driver_check_summary">Run native draw, texture atlas, and speed checks on the active renderer.</string>
+    <string name="mcl_setting_subtitle_ignore_notch">Extend display under the camera cutout</string>
+    <string name="preference_sustained_performance_title">Sustained performance</string>
+    <string name="preference_sustained_performance_description">Limit peak clocks to reduce thermal throttling</string>
     <string name="preference_apply_recommended_title">Apply recommended settings</string>
-    <string name="preference_apply_recommended_summary">Pick backend, resolution, and quality from device RAM and saved benchmarks.</string>
+    <string name="preference_apply_recommended_summary">Pick settings from device RAM and benchmarks</string>
 
-    <string name="preference_category_game">Game settings</string>
-    <string name="preference_fast_start_title">Fast start (atlas cache)</string>
-    <string name="preference_fast_start_summary">Cache compiled sprite atlases between launches.</string>
+    <string name="preference_category_game">Game</string>
+    <string name="preference_fast_start_title">Atlas cache</string>
+    <string name="preference_fast_start_summary">Cache sprite atlases between launches</string>
     <string name="preference_light_loading_title">Light loading</string>
-    <string name="preference_light_loading_summary">Cap atlas size to 4096 and use 1 loading thread to reduce peak RAM.</string>
+    <string name="preference_light_loading_summary">4096 max atlas size and 1 loader thread (lower peak RAM)</string>
     <string name="preference_pause_bg_title">Pause in background</string>
-    <string name="preference_pause_bg_summary">Pause Factorio when switching away from the app.</string>
-    <string name="preference_category_storage">Storage &amp; saves</string>
-    <string name="preference_import_game_summary">Select an official Factorio Linux arm64 .tar.xz archive.</string>
+    <string name="preference_pause_bg_summary">Pause when switching apps</string>
+
+    <string name="preference_category_storage">Files and saves</string>
+    <string name="preference_import_game_summary">Select Factorio Linux arm64 .tar.xz archive</string>
     <string name="preference_import_saves_title">Import saves</string>
-    <string name="preference_import_saves_summary">Copy Factorio save .zip files into the game saves folder.</string>
+    <string name="preference_import_saves_summary">Copy save .zip files into Factorio</string>
     <string name="preference_export_saves_title">Export saves</string>
-    <string name="preference_export_saves_summary">Copy all saves to Downloads/Factorio Android.</string>
-    <string name="preference_clear_caches_title">Clear shader &amp; texture caches</string>
-    <string name="preference_clear_caches_summary">Delete cached shaders, ASTC textures, and atlas-cache.dat.</string>
+    <string name="preference_export_saves_summary">Copy saves to Downloads/Factorio Android</string>
+    <string name="preference_clear_caches_title">Clear caches</string>
+    <string name="preference_clear_caches_summary">Delete shader, ASTC, and atlas caches</string>
 
     <string name="preference_category_experimental_settings">Experimental</string>
     <string name="preference_force_big_core_title">Force renderer onto big core</string>
-    <string name="preference_force_big_core_desc">Pin the OpenGL render thread to the highest-frequency CPU core.</string>
-    <string name="preference_sysmem_title">Force Freedreno sysmem rendering</string>
-    <string name="preference_sysmem_summary">Set FD_MESA_DEBUG=sysmem on Freedreno KGSL.</string>
-    <string name="preference_ubwc_title">Enable Adreno 740 UBWC workaround</string>
-    <string name="preference_ubwc_summary">Set tp_ubwc_flag_hint=1 (Adreno 740 only; keep off on Adreno 750).</string>
+    <string name="preference_force_big_core_desc">Pin render thread to the fastest CPU core</string>
+    <string name="preference_sysmem_title">Force Freedreno sysmem</string>
+    <string name="preference_sysmem_summary">Sets FD_MESA_DEBUG=sysmem</string>
+    <string name="preference_ubwc_title">Adreno 740 UBWC workaround</string>
+    <string name="preference_ubwc_summary">Adreno 740 only (keep off on Adreno 750)</string>
     <string name="preference_qgl_config_title">Use qgl_config.txt</string>
-    <string name="preference_qgl_config_summary">Redirect Qualcomm proprietary Vulkan driver config via libfopenhook.so.</string>
-    <string name="preference_driver_env_title">Custom driver environment options</string>
-    <string name="preference_driver_env_summary">Optional NAME=value pairs applied to the active renderer and driver check.</string>
-    <string name="preference_detailed_logs_title">Detailed diagnostic logs</string>
-    <string name="preference_detailed_logs_summary">Enable ELF loader, Mesa, and EGL debug logging.</string>
+    <string name="preference_qgl_config_summary">Load qgl_config.txt for proprietary Qualcomm Vulkan drivers</string>
+    <string name="preference_driver_env_title">Driver environment variables</string>
+    <string name="preference_driver_env_summary">Extra KEY=value pairs for the active renderer</string>
+    <string name="preference_detailed_logs_title">Verbose logs</string>
+    <string name="preference_detailed_logs_summary">Log ELF loader, Mesa, and EGL debug output</string>
 </resources>

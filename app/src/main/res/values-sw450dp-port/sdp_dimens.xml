@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Verbatim subset from PojavLauncherTeam/portrait-sdp@ed33e89cbc & portrait-ssp@6c02fd739b -->
+<resources>
+    <dimen name="_1sdp">1.50dp</dimen>
+    <dimen name="_2sdp">3.00dp</dimen>
+    <dimen name="_4sdp">6.00dp</dimen>
+    <dimen name="_5sdp">7.50dp</dimen>
+    <dimen name="_6sdp">9.00dp</dimen>
+    <dimen name="_8sdp">12.00dp</dimen>
+    <dimen name="_10sdp">15.00dp</dimen>
+    <dimen name="_11sdp">16.50dp</dimen>
+    <dimen name="_12sdp">18.00dp</dimen>
+    <dimen name="_14sdp">21.00dp</dimen>
+    <dimen name="_15sdp">22.50dp</dimen>
+    <dimen name="_16sdp">24.00dp</dimen>
+    <dimen name="_17sdp">25.50dp</dimen>
+    <dimen name="_19sdp">28.50dp</dimen>
+    <dimen name="_20sdp">30.00dp</dimen>
+    <dimen name="_22sdp">33.00dp</dimen>
+    <dimen name="_24sdp">36.00dp</dimen>
+    <dimen name="_28sdp">42.00dp</dimen>
+    <dimen name="_30sdp">45.00dp</dimen>
+    <dimen name="_32sdp">48.00dp</dimen>
+    <dimen name="_35sdp">52.50dp</dimen>
+    <dimen name="_36sdp">54.00dp</dimen>
+    <dimen name="_40sdp">60.00dp</dimen>
+    <dimen name="_42sdp">63.00dp</dimen>
+    <dimen name="_52sdp">78.00dp</dimen>
+    <dimen name="_60sdp">90.00dp</dimen>
+    <dimen name="_62sdp">93.00dp</dimen>
+    <dimen name="_66sdp">99.00dp</dimen>
+    <dimen name="_100sdp">150.00dp</dimen>
+    <dimen name="_150sdp">225.00dp</dimen>
+    <dimen name="_184sdp">276.00dp</dimen>
+    <dimen name="_250sdp">375.00dp</dimen>
+
+    <dimen name="_10ssp">15.00sp</dimen>
+    <dimen name="_11ssp">16.50sp</dimen>
+    <dimen name="_12ssp">18.00sp</dimen>
+    <dimen name="_13ssp">19.50sp</dimen>
+    <dimen name="_14ssp">21.00sp</dimen>
+    <dimen name="_16ssp">24.00sp</dimen>
+</resources>

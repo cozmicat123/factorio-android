@@ -10,10 +10,11 @@
         android:id="@+id/header_bar"
         android:layout_width="match_parent"
         android:layout_height="@dimen/_42sdp"
-
+        android:paddingEnd="@dimen/_52sdp"
 
         app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintStart_toStartOf="parent"/>
+        app:layout_constraintStart_toStartOf="parent"
+        tools:ignore="RtlSymmetry" />
 
     <ImageButton
         android:id="@+id/setting_button"
@@ -23,11 +24,10 @@
         android:src="@drawable/ic_px_sliders"
         android:contentDescription="@string/settings_title"
         android:scaleType="fitCenter"
+        android:paddingVertical="@dimen/_6sdp"
 
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
-
-
 
     <!-- Holding most of the dynamic content -->
     <androidx.fragment.app.FragmentContainerView
@@ -38,15 +38,11 @@
         app:layout_constraintBottom_toTopOf="@+id/progress_layout"
         app:layout_constraintTop_toBottomOf="@+id/header_bar" />
 
-
     <io.github.cozmicat123.factorio.ui.mojo.ProgressLayout
         android:id="@+id/progress_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent" />
-
-
-
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -52,7 +52,7 @@ class GameService : Service() {
 
     private fun triggerQuit() {
         val handled = onQuitRequested?.let { cb -> runCatching { cb.invoke() }.isSuccess } ?: false
-        sendBroadcast(Intent(BROADCAST_QUIT).setPackage(packageName))
+        if (!handled) sendBroadcast(Intent(BROADCAST_QUIT).setPackage(packageName))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         val delayMs = if (handled) 5000L else 1000L

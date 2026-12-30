@@ -5,7 +5,7 @@
 
     <io.github.cozmicat123.factorio.ui.mojo.BackButtonPreference />
 
-    <PreferenceCategory android:title="@string/preference_category_video">
+    <PreferenceCategory android:title="@string/mcl_setting_category_renderer">
 
         <androidx.preference.ListPreference
             android:key="renderer"
@@ -39,6 +39,17 @@
             android:summary="@string/preference_download_angle_description"
             android:icon="@drawable/ic_px_file_dl"
             android:persistent="false" />
+
+        <Preference
+            android:key="runDriverCheck"
+            android:title="@string/preference_driver_check_title"
+            android:summary="@string/preference_driver_check_summary"
+            android:icon="@drawable/ic_px_speed"
+            android:persistent="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/preference_category_display">
 
         <io.github.cozmicat123.factorio.ui.mojo.CustomSeekBarPreference
             android:key="resolutionRatio"
@@ -83,17 +94,6 @@
             android:key="sustainedPerformance"
             android:title="@string/preference_sustained_performance_title"
             android:summary="@string/preference_sustained_performance_description"
-            android:persistent="false" />
-
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="@string/preference_category_diagnostics">
-
-        <Preference
-            android:key="runDriverCheck"
-            android:title="@string/preference_driver_check_title"
-            android:summary="@string/preference_driver_check_summary"
-            android:icon="@drawable/ic_px_speed"
             android:persistent="false" />
 
         <Preference
