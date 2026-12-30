@@ -29,7 +29,7 @@
 - **Major decisions:** Explain Go/No-Go, irreversible actions, or major trade-offs in plain English with a researched recommendation before acting.
 
 ## Domain Rules
-- **Upstream first:** Reuse proven human-written upstream code, libraries, or tools verbatim in their original language (never paraphrase or translate upstream files across languages, e.g. Mojo Java -> Kotlin); keep custom code to thin glue and never rewrite solved upstream logic or hand-roll crypto/security primitives.
+- **Upstream first:** Reuse proven upstream code/libraries verbatim in their original language (never paraphrase or translate across languages, e.g. Mojo Java -> Kotlin); keep custom code to thin glue and never rewrite solved logic or crypto.
 - **Patch over fork:** Keep vendored/upstream files clean; isolate edits into minimal patches or shims tied to an upstream pin and verification check.
 - **Blast-radius check:** Inspect direct callers, build scripts, and CI workflows before changing shared symbols, interfaces, paths, or dependencies.
 - **Build & runtime parity:** Confirm both build/CI and live target execution pass without silent fallback.
