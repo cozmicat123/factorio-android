@@ -24,8 +24,9 @@ object BackendPlanner {
         val systemZinkSupported: Boolean,
         val systemZinkReason: String,
         val sdkInt: Int,
-        val stockGlesIsAngle: Boolean = renderer.startsWith("ANGLE ("),
-    )
+    ) {
+        val stockGlesIsAngle: Boolean get() = renderer.startsWith("ANGLE (")
+    }
 
     data class BackendAvailability(
         val choice: BackendChoice,
