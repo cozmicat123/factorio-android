@@ -52,6 +52,8 @@
     <string name="driver_config_select">Done</string>
     <string name="driver_config_use">Use</string>
     <string name="driver_config_already_used">In use</string>
+    <string name="driver_config_empty_title">No custom drivers installed</string>
+    <string name="driver_config_empty_subtitle">Tap Add to import a .zip or download</string>
     <string name="preference_vulkan_driver_system_title">Use system Vulkan driver</string>
     <string name="preference_vulkan_driver_system_description">Use the built-in Vulkan driver for Zink</string>
     <string name="preference_use_angle_title">Use ANGLE</string>
@@ -99,9 +101,9 @@
     <string name="preference_force_big_core_title">Force renderer onto big core</string>
     <string name="preference_force_big_core_desc">Pin render thread to the fastest CPU core</string>
     <string name="preference_sysmem_title">Force Freedreno sysmem</string>
-    <string name="preference_sysmem_summary">Sets FD_MESA_DEBUG=sysmem</string>
+    <string name="preference_sysmem_summary">Freedreno (KGSL): sets FD_MESA_DEBUG=sysmem</string>
     <string name="preference_ubwc_title">Adreno 740 UBWC workaround</string>
-    <string name="preference_ubwc_summary">Adreno 740 only (keep off on Adreno 750)</string>
+    <string name="preference_ubwc_summary">Freedreno (KGSL) on Adreno 740 only (keep off on Adreno 750)</string>
     <string name="preference_qgl_config_title">Use qgl_config.txt</string>
     <string name="preference_qgl_config_summary">Load qgl_config.txt for proprietary Qualcomm Vulkan drivers</string>
     <string name="preference_driver_env_title">Driver environment variables</string>

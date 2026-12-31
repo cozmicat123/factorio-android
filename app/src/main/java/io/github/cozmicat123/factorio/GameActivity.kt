@@ -36,6 +36,7 @@ import io.github.cozmicat123.factorio.core.runtime.SurfaceViewSurfaceProvider
 import io.github.cozmicat123.factorio.core.system.DisplaySize
 import io.github.cozmicat123.factorio.core.system.LauncherLog
 import io.github.cozmicat123.factorio.core.system.Paths
+import io.github.cozmicat123.factorio.core.system.Phone
 import io.github.cozmicat123.factorio.core.saves.GameFilesProvider
 import io.github.cozmicat123.factorio.core.system.Settings
 import io.github.cozmicat123.factorio.core.system.WindowInsetsHelper
@@ -104,6 +105,7 @@ class GameActivity : AppCompatActivity() {
         val customDriver = DriverStore.find(paths, settings.customDriverId)
         val plan = BackendPlanner.plan(profile, settings, paths, customDriver)
 
+        val phone = Phone.of(this)
         FactorioConfig.write(
             prefs = Settings.gameStatePrefs(this),
             settings = settings,
@@ -115,6 +117,8 @@ class GameActivity : AppCompatActivity() {
             useLowLayer = plan.useLowSprites,
             useGpuCompression = plan.useGpuCompression,
             renderHeight = renderHeight,
+            ramGb = phone.ramGb,
+            lowRam = phone.lowRam,
         )
 
         BootSentinel.markBootStarting(paths, plan.resolvedBackend.id)
@@ -240,7 +244,7 @@ class GameActivity : AppCompatActivity() {
             )
         }
         setContentView(root)
-        WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch) { ins ->
+        WindowInsetsHelper.setInsetsMode(this, true, settings.ignoreNotch) { ins ->
             LauncherLog.write(paths.launcherLog, "Insets applied (ignoreNotch=${settings.ignoreNotch}): $ins")
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -330,13 +334,13 @@ class GameActivity : AppCompatActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
-        WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch)
+        WindowInsetsHelper.setInsetsMode(this, true, settings.ignoreNotch)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            WindowInsetsHelper.apply(this, fullscreen = true, ignoreNotch = settings.ignoreNotch)
+            WindowInsetsHelper.setInsetsMode(this, true, settings.ignoreNotch)
         }
     }
 

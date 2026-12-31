@@ -10,7 +10,7 @@
             android:key="video_screen_setting"
             android:title="@string/preference_video_title"
             android:summary="@string/preference_video_description"
-            android:fragment="io.github.cozmicat123.factorio.ui.prefs.VideoPreferenceFragment"
+            android:fragment="io.github.cozmicat123.factorio.ui.prefs.LauncherPreferenceVideoFragment"
             android:icon="@drawable/ic_px_image"
             android:persistent="false" />
 
@@ -18,7 +18,7 @@
             android:key="game_screen_setting"
             android:title="@string/preference_game_title"
             android:summary="@string/preference_game_description"
-            android:fragment="io.github.cozmicat123.factorio.ui.prefs.GamePreferenceFragment"
+            android:fragment="io.github.cozmicat123.factorio.ui.prefs.LauncherPreferenceGameFragment"
             android:icon="@drawable/ic_px_alt_sliders"
             android:persistent="false" />
 
@@ -26,7 +26,7 @@
             android:key="experimental_screen_setting"
             android:title="@string/preference_experimental_title"
             android:summary="@string/preference_experimental_description"
-            android:fragment="io.github.cozmicat123.factorio.ui.prefs.ExperimentalPreferenceFragment"
+            android:fragment="io.github.cozmicat123.factorio.ui.prefs.LauncherPreferenceExperimentalFragment"
             android:icon="@drawable/ic_px_experiment"
             android:persistent="false" />
 

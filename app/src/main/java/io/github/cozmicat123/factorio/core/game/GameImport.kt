@@ -31,6 +31,8 @@ object GameImport {
         return if (paths.game.exists()) refusal(paths, paths.game) else null
     }
 
+    fun importArchive(context: Context, uri: Uri, onPercent: (Int) -> Unit) = import(context, uri, onPercent)
+
     fun import(context: Context, uri: Uri, onPercent: (Int) -> Unit) {
         val paths = Paths(context)
         val started = System.nanoTime()

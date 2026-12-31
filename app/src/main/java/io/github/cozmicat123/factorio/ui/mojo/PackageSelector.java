@@ -43,6 +43,10 @@ public abstract class PackageSelector {
         // Custom button behavior without dismiss
         mDialog.setOnShowListener(dialog -> {
             Button button = ((AlertDialog) dialog).getButton(AlertDialog.BUTTON_NEUTRAL);
+            if (mAdapter != null && mAdapter.isEditing()) {
+                mAdapter.setEditing(false);
+            }
+            button.setText(getNeutralButtonText());
             button.setOnClickListener(view -> {
                 boolean isEditing = !mAdapter.isEditing();
                 mAdapter.setEditing(isEditing);

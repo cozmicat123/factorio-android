@@ -37,6 +37,8 @@ object FactorioConfig {
         useLowLayer: Boolean = settings.spriteQuality == SpriteQuality.LOW && hasNativeBc && !useAstcLayer,
         useGpuCompression: Boolean = false,
         renderHeight: Int = 1080,
+        ramGb: Int = 8,
+        lowRam: Boolean = false,
     ): Compression {
         val low = useLowLayer
         val baseCompression = when {
@@ -56,6 +58,8 @@ object FactorioConfig {
         )
         val light = settings.lightGraphics
         val uncompressed = compression == Compression.NONE || compression == Compression.ASTC
+        val preferLowCompression = lowRam || ramGb <= 4
+        val applyLowVramDefault = (lowRam || ramGb <= 8) && !prefs.getBoolean(LOW_VRAM_APPLIED, false)
         val old = if (paths.config.exists()) paths.config.readText() else ""
         val config = update(
             ini = old,
@@ -63,12 +67,16 @@ object FactorioConfig {
             writeData = paths.gameData.path,
             spriteQuality = settings.spriteQuality,
             compression = compression,
-            textures = textures(uncompressed, prefs.getBoolean(UNCOMPRESSED_APPLIED, true)),
+            textures = textures(
+                uncompressed = uncompressed,
+                uncompressedApplied = prefs.getBoolean(UNCOMPRESSED_APPLIED, false),
+                preferLowCompression = preferLowCompression,
+            ),
             effects = effects(light, prefs.getBoolean(LIGHT_APPLIED, false)),
             atlasCache = atlasCache,
             noGpuMemory = useGlesRoute,
             noGpuMemoryApplied = prefs.getBoolean(NO_GPU_MEMORY_APPLIED, false),
-            lowVram = !prefs.getBoolean(LOW_VRAM_APPLIED, false),
+            lowVram = applyLowVramDefault,
             lightLoading = settings.lightLoading,
             lightLoadingApplied = prefs.getBoolean(LIGHT_LOADING_APPLIED, false),
             renderHeight = renderHeight,
@@ -78,7 +86,7 @@ object FactorioConfig {
         prefs.edit(commit = true) {
             putBoolean(LIGHT_APPLIED, light)
             putBoolean(UNCOMPRESSED_APPLIED, uncompressed)
-            putBoolean(LOW_VRAM_APPLIED, true)
+            if (applyLowVramDefault) putBoolean(LOW_VRAM_APPLIED, true)
             putBoolean(LIGHT_LOADING_APPLIED, settings.lightLoading)
             putBoolean(NO_GPU_MEMORY_APPLIED, useGlesRoute)
         }
@@ -102,9 +110,13 @@ object FactorioConfig {
     internal fun compression(compression: Compression, low: Boolean) =
         if (low && (compression == Compression.GPU || compression == Compression.ASTC)) Compression.CPU else compression
 
-    internal fun textures(uncompressed: Boolean, uncompressedApplied: Boolean): String? = when {
+    internal fun textures(
+        uncompressed: Boolean,
+        uncompressedApplied: Boolean,
+        preferLowCompression: Boolean = false,
+    ): String? = when {
         uncompressed -> "none"
-        uncompressedApplied -> "low-quality"
+        uncompressedApplied -> if (preferLowCompression) "low-quality" else "high-quality"
         else -> null
     }
 
@@ -134,8 +146,23 @@ object FactorioConfig {
             config = setIni(config, "interface", "ui-scale-mode", "manual-display-points")
             config = setIni(config, "interface", "custom-proportional-ui-scale", defaultScale)
         }
-        // Guard against Wayland/X11 selection in Factorio's in-game graphics menu breaking SDL3 Android startup.
+        // Android runtime safety guards (prevent in-game desktop settings from breaking restart/runtime):
+        // - linux-preferred-video-driver: x11/wayland override desktop SDL video backend selection.
+        // - minimize-on-focus-loss: causes MojoSDL minimizeWindow() -> HOME intent on notification shade/volume bar.
+        // - ogl-accelerated-renderer / ogl-double-buffered / debug-api: break mobile EGL config selection or stability.
+        // - preferred-audio-driver: desktop values (pulseaudio/pipewire/alsa/wasapi/coreaudio) fail on Android AAudio.
+        // - non-blocking-saving (singleplayer + MP lobby): fork() in multi-threaded ART+Vulkan+mimalloc deadlocks/OOMs.
+        // - enable-crash-log-uploading: disabled per zero-telemetry policy & unsupported Android shim dumps.
         config = setIni(config, "graphics", "linux-preferred-video-driver", "auto")
+        config = setIni(config, "graphics", "minimize-on-focus-loss", "false")
+        config = setIni(config, "graphics", "ogl-accelerated-renderer", "auto")
+        config = setIni(config, "graphics", "ogl-double-buffered", "true")
+        config = setIni(config, "graphics", "debug-api", "false")
+        config = setIni(config, "sound", "preferred-audio-driver", "default")
+        config = setIni(config, "other", "non-blocking-saving", "false")
+        config = setIni(config, "other", "enable-crash-log-uploading", "false")
+        config = setIni(config, "multiplayer-lobby", "non-blocking-saving", "false")
+
         config = setIni(config, "graphics", "graphics-quality", spriteQuality.gameQuality)
         for (key in listOf("gpu-accelerated-compression", "gpu-accelerated-mipmap-compression")) {
             config = setIni(config, "graphics", key, (compression == Compression.GPU).toString())

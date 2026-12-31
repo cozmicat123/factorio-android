@@ -103,7 +103,7 @@ class StorageAndSentinelTest {
         assertTrue(out.startsWith("; version=13"))
         assertTrue("read-data=/data/game/data" in out)
         assertTrue("write-data=/data/factorio" in out)
-        assertTrue("graphics-quality=normal" in out)
+        assertTrue("graphics-quality=medium" in out)
         assertTrue("optimize-for-low-vram=true" in out)
         assertTrue("max-texture-size=8192" in out)
     }
@@ -161,9 +161,25 @@ class StorageAndSentinelTest {
     }
 
     @Test
-    fun factorioConfigGuardsVideoDriverAndScalesUiFor720pAndBelow() {
+    fun factorioConfigGuardsAllAndroidCrashTrapsAndScalesUi() {
+        val broken = """
+            ; version=13
+            [graphics]
+            linux-preferred-video-driver=wayland
+            minimize-on-focus-loss=true
+            ogl-accelerated-renderer=false
+            ogl-double-buffered=false
+            debug-api=true
+            [sound]
+            preferred-audio-driver=pipe-wire
+            [other]
+            non-blocking-saving=true
+            enable-crash-log-uploading=true
+            [multiplayer-lobby]
+            non-blocking-saving=true
+        """.trimIndent()
         val lowRes = FactorioConfig.update(
-            ini = "[graphics]\nlinux-preferred-video-driver=wayland\n",
+            ini = broken,
             readData = "/data/game/data",
             writeData = "/data/factorio",
             spriteQuality = SpriteQuality.MEDIUM,
@@ -174,6 +190,14 @@ class StorageAndSentinelTest {
             renderHeight = 540,
         )
         assertTrue("linux-preferred-video-driver=auto" in lowRes)
+        assertTrue("minimize-on-focus-loss=false" in lowRes)
+        assertTrue("ogl-accelerated-renderer=auto" in lowRes)
+        assertTrue("ogl-double-buffered=true" in lowRes)
+        assertTrue("debug-api=false" in lowRes)
+        assertTrue("preferred-audio-driver=default" in lowRes)
+        assertTrue("enable-crash-log-uploading=false" in lowRes)
+        assertEquals(2, Regex("(?m)^non-blocking-saving=false$").findAll(lowRes).count())
+        assertFalse("non-blocking-saving=true" in lowRes)
         assertTrue("custom-proportional-ui-scale=1.0" in lowRes)
 
         val hiRes = FactorioConfig.update(
@@ -182,11 +206,57 @@ class StorageAndSentinelTest {
             writeData = "/data/factorio",
             spriteQuality = SpriteQuality.HIGH,
             compression = Compression.CPU,
-            textures = "low-quality",
+            textures = null,
             effects = null,
             atlasCache = true,
             renderHeight = 1080,
         )
         assertTrue("custom-proportional-ui-scale=1.25" in hiRes)
+    }
+
+    @Test
+    fun factorioConfigPreservesNativeDefaultsOnHighRamAndScopesLowVramTo8GbOrLess() {
+        val hiPaths = Paths(temp.newFolder("files5"), temp.newFolder("cache5"), temp.newFolder("libs5"))
+        hiPaths.ensureRuntimeDirs()
+        val hiSettings = Settings(FakePrefs())
+        val hiGamePrefs = FakePrefs()
+        assertFalse(hiSettings.bigCoreAffinity)
+
+        // Fresh 16 GB native-BC phone: no forced low-vram, no forced low-quality DXT downgrade
+        FactorioConfig.write(
+            prefs = hiGamePrefs,
+            settings = hiSettings,
+            paths = hiPaths,
+            cacheMakerId = "freedreno-kgsl",
+            useGlesRoute = false,
+            hasNativeBc = true,
+            useAstcLayer = false,
+            useLowLayer = false,
+            ramGb = 16,
+            lowRam = false,
+        )
+        val hiIni = hiPaths.config.readText()
+        assertFalse("optimize-for-low-vram=" in hiIni)
+        assertFalse("texture-compression-level=" in hiIni)
+
+        // Switching to uncompressed ASTC then back to native-BC restores high-quality on 16 GB
+        FactorioConfig.write(hiGamePrefs, hiSettings, hiPaths, "ltw-native", true, false, true, false, ramGb = 16)
+        assertTrue("texture-compression-level=none" in hiPaths.config.readText())
+        FactorioConfig.write(hiGamePrefs, hiSettings, hiPaths, "freedreno-kgsl", false, true, false, false, ramGb = 16)
+        assertTrue("texture-compression-level=high-quality" in hiPaths.config.readText())
+
+        // <= 8 GB device gets one-time optimize-for-low-vram=true, and <= 4 GB restores low-quality after uncompressed
+        val loPaths = Paths(temp.newFolder("files6"), temp.newFolder("cache6"), temp.newFolder("libs6"))
+        loPaths.ensureRuntimeDirs()
+        val loSettings = Settings(FakePrefs())
+        val loGamePrefs = FakePrefs()
+        FactorioConfig.write(loGamePrefs, loSettings, loPaths, "ltw-native", true, false, true, false, ramGb = 4)
+        assertTrue("optimize-for-low-vram=true" in loPaths.config.readText())
+        // User manually disables optimize-for-low-vram in-game: launcher does not clobber it on next launch
+        loPaths.config.writeText(loPaths.config.readText().replace("optimize-for-low-vram=true", "optimize-for-low-vram=false"))
+        FactorioConfig.write(loGamePrefs, loSettings, loPaths, "zink-custom", false, true, false, false, ramGb = 4)
+        val loRestored = loPaths.config.readText()
+        assertTrue("optimize-for-low-vram=false" in loRestored)
+        assertTrue("texture-compression-level=low-quality" in loRestored)
     }
 }

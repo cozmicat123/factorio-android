@@ -50,6 +50,8 @@ object Saves {
         return folder
     }
 
+    fun importSaves(context: Context, uris: List<Uri>): Int = import(context, uris)
+
     fun import(context: Context, uris: List<Uri>): Int {
         val dir = Paths(context).saves.apply { mkdirs() }
         var added = 0

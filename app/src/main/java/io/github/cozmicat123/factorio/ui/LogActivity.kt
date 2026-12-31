@@ -37,12 +37,7 @@ class LogActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_logs)
-        WindowInsetsHelper.apply(
-            this,
-            fullscreen = false,
-            ignoreNotch = false,
-            barColor = ContextCompat.getColor(this, R.color.background_status_bar),
-        )
+        WindowInsetsHelper.setInsetsMode(this, false, false)
 
         logView = findViewById(R.id.content_log_view)
         scrollView = findViewById(R.id.content_log_scroll)

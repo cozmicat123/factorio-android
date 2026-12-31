@@ -14,6 +14,10 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.function.Consumer
 import kotlin.concurrent.thread
 
 const val TAG = "FactorioAndroid"
@@ -28,6 +32,42 @@ fun <T> background(name: String, work: () -> T, onDone: (Result<T>) -> Unit) {
     thread(name = "fa-$name") {
         val result = runCatching(work)
         mainHandler.post { onDone(result) }
+    }
+}
+
+object AsyncRunner {
+    @JvmField
+    val executor: ExecutorService = Executors.newCachedThreadPool { r ->
+        Thread(r, "fa-bg").apply { isDaemon = true }
+    }
+
+    @JvmStatic
+    fun runOnUiThread(action: Runnable) {
+        mainHandler.post(action)
+    }
+
+    @JvmStatic
+    fun <T> run(name: String, work: Callable<T>, onSuccess: Consumer<T>, onFailure: Consumer<Throwable>?) {
+        thread(name = "fa-$name") {
+            try {
+                val result = work.call()
+                mainHandler.post { onSuccess.accept(result) }
+            } catch (t: Throwable) {
+                mainHandler.post { onFailure?.accept(t) }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun runVoid(name: String, work: Runnable, onDone: Runnable?, onFailure: Consumer<Throwable>?) {
+        thread(name = "fa-$name") {
+            try {
+                work.run()
+                if (onDone != null) mainHandler.post(onDone)
+            } catch (t: Throwable) {
+                mainHandler.post { onFailure?.accept(t) }
+            }
+        }
     }
 }
 

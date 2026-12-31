@@ -24,7 +24,7 @@ class Settings(private val prefs: SharedPreferences) {
     var useAngle by prefs.bool(USE_ANGLE, false)
     var ignoreNotch by prefs.bool(IGNORE_NOTCH, false)
     var sustainedPerformance by prefs.bool(SUSTAINED_PERFORMANCE, false)
-    var bigCoreAffinity by prefs.bool(BIG_CORE_AFFINITY, true)
+    var bigCoreAffinity by prefs.bool(BIG_CORE_AFFINITY, false)
     var freedrenoSysmem by prefs.bool(FREEDRENO_SYSMEM, false)
     var freedrenoUbwcFix by prefs.bool(FREEDRENO_UBWC_FIX, false)
     var useQglConfig by prefs.bool(USE_QGL_CONFIG, false)
@@ -107,10 +107,15 @@ class Settings(private val prefs: SharedPreferences) {
 
         val label get() = id.replaceFirstChar(Char::uppercase)
 
-        /** Factorio itself has high and normal (medium); Low halves sprites in libfactorio_gl_layer.so. */
+        /** Factorio 2.x uses high and medium; Low halves sprites in libfactorio_gl_layer.so (native BC only). */
         val gameQuality get() = when (this) {
             HIGH -> "high"
-            MEDIUM, LOW -> "normal"
+            MEDIUM, LOW -> "medium"
+        }
+
+        companion object {
+            @JvmStatic
+            fun fromId(id: String?): SpriteQuality = choiceOf(id, HIGH)
         }
     }
 

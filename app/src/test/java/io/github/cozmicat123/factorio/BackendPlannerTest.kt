@@ -228,7 +228,7 @@ class BackendPlannerTest {
         )
         assertEquals(Compression.ASTC, comp)
         val ini = p.config.readText()
-        assertTrue("graphics-quality=normal" in ini)
+        assertTrue("graphics-quality=medium" in ini)
         assertTrue("texture-compression-level=none" in ini)
     }
 

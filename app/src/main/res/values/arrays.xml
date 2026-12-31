@@ -10,4 +10,12 @@
         <item>medium</item>
         <item>low</item>
     </string-array>
+    <string-array name="sprite_quality_names_no_bc">
+        <item>High</item>
+        <item>Medium</item>
+    </string-array>
+    <string-array name="sprite_quality_values_no_bc">
+        <item>high</item>
+        <item>medium</item>
+    </string-array>
 </resources>
